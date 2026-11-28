@@ -11,7 +11,7 @@ vi.mock("../../js/core/session.js", () => ({
   can: vi.fn(() => true),
   currentSession: vi.fn(() => ({ user: { id: "me" }, company: { timezone: "UTC" } })),
 }));
-const { showStructure, zoneChoices, memberChanges } =
+const { showStructure, zoneChoices, memberChanges, savedChanges } =
   await import("../../js/pages/admin-structure.js");
 const { ownerConsequence, ownersWhoMustAgree } = await import("../../js/pages/admin-roles.js");
 const { describeRequest, showApprovals } = await import("../../js/pages/admin-approvals.js");
@@ -25,16 +25,18 @@ afterEach(() => {
 
 /** Let every pending promise and timer run (the pages load in several steps). */
 const settle = async () => {
-  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
 /**
- * @typedef {(method: string, path: string, body: unknown) => [number, unknown?]} Route
+ * @typedef {[number, unknown?] | ["lost"]} Answer [status, body], or "lost": no answer
+ *   reaches the page (the connection failed), as fetch does when the network is down
+ * @typedef {(method: string, path: string, body: any) => Answer} Route
  */
 
 /**
- * A stand-in server: every request goes to `route`, which answers [status, body]. The
- * calls are kept, so a test can check what was sent.
+ * A stand-in server: every request goes to `route`, which answers [status, body] or
+ * ["lost"]. The calls are kept, so a test can check what was sent.
  * @param {Route} route
  */
 function server(route) {
@@ -48,6 +50,8 @@ function server(route) {
       const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
       calls.push({ method, path, body });
       const [status, answer] = route(method, path, body);
+      // No answer at all: fetch fails, as when the connection drops.
+      if (status === "lost") return Promise.reject(new TypeError("Failed to fetch"));
       return Promise.resolve(
         status === 204
           ? new Response(null, { status })
@@ -116,20 +120,67 @@ function openPage(name) {
 describe("Departments and teams", () => {
   /**
    * The Kitchen with one team, Crew, whose members are Ana and Ben; Cy is in no team.
+   *
+   * Team membership is kept here as a real server would: removing someone who is not a
+   * member answers 404, adding a member 409. Otherwise `changes` decides: 204 saves the
+   * change, ["lost"] saves it but the answer never arrives (the case from the review),
+   * and any other answer saves nothing.
    * @param {Route} [changes] answers for anything but the three lists
+   * @param {{ usersDown?: () => boolean }} [options] usersDown: the people list fails
    */
-  function kitchen(changes = () => [204]) {
+  function kitchen(changes = () => [204], options = {}) {
     const people = [person("ana", "Ana", ["t1"]), person("ben", "Ben", ["t1"]), person("cy", "Cy")];
     const calls = server((method, path, body) => {
       if (method === "GET" && path === "/api/departments")
         return [200, page([{ id: "d1", name: "Kitchen", timezone: "US/Eastern" }])];
       if (method === "GET" && path === "/api/teams")
         return [200, page([{ id: "t1", department_id: "d1", name: "Crew", archived: false }])];
-      if (method === "GET" && path === "/api/users") return [200, page(people)];
+      if (method === "GET" && path === "/api/users")
+        return options.usersDown?.() ? ["lost"] : [200, page(people)];
+      // Membership changes: who, and whether they are in the team now.
+      const removing = method === "DELETE" && path.startsWith("/api/teams/t1/members/");
+      const adding = method === "POST" && path === "/api/teams/t1/members";
+      if (removing || adding) {
+        const id = removing ? path.split("/").at(-1) : body.user_id;
+        const who = people.find((p) => p.id === id);
+        if (!who) return [404, { title: "Not Found" }];
+        const member = who.team_ids.includes("t1");
+        if (removing && !member) return [404, { title: "Not Found" }];
+        if (adding && member) return [409, { title: "Conflict", detail: "Already a member." }];
+        const answer = changes(method, path, body);
+        // Saved on the server when it answers 204, and also when only the answer is lost.
+        if (answer[0] === 204 || answer[0] === "lost") {
+          who.team_ids = removing ? [] : ["t1"];
+        }
+        return answer;
+      }
       return changes(method, path, body);
     });
     return { calls, people };
   }
+
+  /**
+   * Open Crew's members, untick these members, choose someone to add, and save.
+   * @param {string[]} untick
+   * @param {string} [add]
+   */
+  async function saveMembers(untick, add = "") {
+    press("Members of Crew");
+    for (const box of document.querySelectorAll("dialog input[type=checkbox]")) {
+      if (untick.includes(/** @type {HTMLInputElement} */ (box).value)) {
+        /** @type {HTMLInputElement} */ (box).click();
+      }
+    }
+    if (add) {
+      const select = /** @type {HTMLSelectElement} */ (document.querySelector("dialog select"));
+      select.value = add;
+      select.dispatchEvent(new Event("change"));
+    }
+    submitForm();
+    await settle();
+  }
+
+  const alertText = () => document.querySelector("dialog [role=alert]")?.textContent ?? "";
 
   it("clears 'Loading…' once the page has loaded (point 8)", async () => {
     openPage("admin-structure.html");
@@ -167,13 +218,18 @@ describe("Departments and teams", () => {
   it("works out only the member changes still to make", () => {
     const team = { id: "t1", department_id: "d1", name: "Crew", archived: false };
     const people = [person("ana", "Ana", ["t1"]), person("ben", "Ben"), person("cy", "Cy")];
-    const changes = memberChanges(team, people, new Set(), "ben");
+    const shown = new Set(["ana"]);
+    const changes = memberChanges(team, people, shown, new Set(), "ben");
     expect(changes.remove.map((p) => p.id)).toEqual(["ana"]);
     expect(changes.add?.id).toBe("ben");
     // Once Ana is out and Ben is in, nothing is left to do.
     people[0].team_ids = [];
     people[1].team_ids = ["t1"];
-    expect(memberChanges(team, people, new Set(["ben"]), "ben")).toEqual({ remove: [], add: null });
+    // Ben, added by that try, had no box to untick, so he is never removed.
+    expect(memberChanges(team, people, shown, new Set(), "ben")).toEqual({
+      remove: [],
+      add: null,
+    });
   });
 
   it("after a save that stopped half way, says what was saved and retries only the rest (point 1)", async () => {
@@ -236,6 +292,122 @@ describe("Departments and teams", () => {
     // The people were loaded again, and the status line says what was saved.
     expect(calls.filter((c) => c.path === "/api/users").length).toBe(before + 1);
     expect(status()).toBe("Crew: Ana removed.");
+  });
+
+  it("after a lost answer, asks the server what was saved and sends only the rest (round 2, F1 A)", async () => {
+    openPage("admin-structure.html");
+    // Ana's removal is saved, but its answer never arrives; Ben's removal works.
+    const { calls } = kitchen((method, path) => (path.endsWith("/ana") ? ["lost"] : [204]));
+    await showStructure();
+    await saveMembers(["ana", "ben"]);
+    // The server was asked: Ana is out. The popup says so, and Ben is still to do.
+    expect(alertText()).toBe(
+      "Already saved: Ana removed. The connection failed part way. Save tries only what is left.",
+    );
+    submitForm();
+    await settle();
+    // Ana was never removed a second time (that would be a 404); Ben was removed once.
+    const removals = calls.filter((c) => c.method === "DELETE").map((c) => c.path);
+    expect(removals).toEqual(["/api/teams/t1/members/ana", "/api/teams/t1/members/ben"]);
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(status()).toBe("Crew: Ana removed and Ben removed.");
+  });
+
+  it("treats a save whose last answer was lost as done once the server shows it (round 2, F1 A)", async () => {
+    openPage("admin-structure.html");
+    const { calls } = kitchen(() => ["lost"]);
+    await showStructure();
+    await saveMembers([], "cy");
+    // Cy's addition was saved; the check finds nothing left to do, so the popup closes.
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1); // never sent twice
+    expect(status()).toBe("Crew: Cy added.");
+  });
+
+  it("sends nothing while it cannot check what was saved (round 2, F1 A)", async () => {
+    openPage("admin-structure.html");
+    let down = false;
+    let first = true;
+    // The first removal is saved, its answer lost, and the server then cannot be reached.
+    // Later changes work.
+    const { calls } = kitchen(
+      () => {
+        if (!first) return [204];
+        first = false;
+        down = true;
+        return ["lost"];
+      },
+      { usersDown: () => down },
+    );
+    await showStructure();
+    await saveMembers(["ana", "ben"]);
+    expect(alertText()).toMatch(/so Save checks first and sends nothing that is already done\.$/);
+    // Save again while still unreachable: nothing is sent, and it says why.
+    const sent = calls.filter((c) => c.method !== "GET").length;
+    submitForm();
+    await settle();
+    expect(calls.filter((c) => c.method !== "GET").length).toBe(sent);
+    expect(alertText()).toMatch(/^The server still cannot be reached, so nothing was sent/);
+    // Back online: Save checks, sees Ana is out, and removes only Ben.
+    down = false;
+    submitForm();
+    await settle();
+    const removals = calls.filter((c) => c.method === "DELETE").map((c) => c.path);
+    expect(removals).toEqual(["/api/teams/t1/members/ana", "/api/teams/t1/members/ben"]);
+    expect(status()).toBe("Crew: Ana removed and Ben removed.");
+  });
+
+  it("loads the list again on close even when no answer came back (round 2, F1 A)", async () => {
+    openPage("admin-structure.html");
+    let down = false;
+    // Ana's removal is saved but its answer is lost, and the check fails too: the page
+    // never got a successful answer.
+    const { calls } = kitchen(
+      () => {
+        down = true;
+        return ["lost"];
+      },
+      { usersDown: () => down },
+    );
+    await showStructure();
+    await saveMembers(["ana"]);
+    down = false; // the server is back by the time the popup is closed
+    press("Go back");
+    await settle();
+    // The list was loaded again and shows Ana out of Crew, as the server has it.
+    expect(calls.filter((c) => c.path === "/api/users").at(-1)?.method).toBe("GET");
+    const crew = document.querySelector("#department-list .person-row")?.textContent ?? "";
+    expect(crew).not.toContain("Ana");
+    expect(crew).toContain("Ben");
+  });
+
+  it("keeps saying what was saved after a second failure (round 2, F1 B)", async () => {
+    openPage("admin-structure.html");
+    // Ana's removal works; Ben's is refused every time.
+    kitchen((method, path) =>
+      path.endsWith("/ben") ? [409, { title: "Conflict", detail: "Ben is on shift." }] : [204],
+    );
+    await showStructure();
+    await saveMembers(["ana", "ben"]);
+    const said = "Already saved: Ana removed. Ben is on shift. Save tries only what is left.";
+    expect(alertText()).toBe(said);
+    submitForm();
+    await settle();
+    // The second failure still says Ana was removed, not only the latest reason.
+    expect(alertText()).toBe(said);
+  });
+
+  it("works out what was saved from the people, over every try", () => {
+    const team = { id: "t1", department_id: "d1", name: "Crew", archived: false };
+    const people = [person("ana", "Ana"), person("ben", "Ben", ["t1"]), person("cy", "Cy", ["t1"])];
+    const before = new Set(["ana", "ben"]);
+    // Ana out and Cy in were asked for and happened; Ben was asked about but is unchanged.
+    expect(savedChanges(team, people, before, new Set(["ana", "ben", "cy"]))).toEqual([
+      "Ana removed",
+      "Cy added",
+    ]);
+    // A change not asked for in this popup (made by someone else) is not claimed.
+    expect(savedChanges(team, people, before, new Set(["ana"]))).toEqual(["Ana removed"]);
   });
 
   it("gives focus back to the rebuilt button after a change (point 7)", async () => {

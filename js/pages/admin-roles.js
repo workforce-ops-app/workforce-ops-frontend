@@ -65,14 +65,17 @@ export function permissionChoices(all, granted, holds) {
 }
 
 /**
- * What to say after an owner change.
+ * What to say after an owner change. A waiting change takes effect once every reviewer
+ * the API listed agrees; for a removal that never includes the owner being removed
+ * (decision 0032), so the words say "required reviewers", not "every other owner"
+ * (review of #93, round 2, F3).
  * @param {OwnerResult} result
  * @param {string} done what happened, if it happened at once
  */
 export function ownerMessage(result, done) {
   if (result.done) return done;
   const names = result.request.reviewers.map((r) => r.display_name);
-  return `Sent for approval to ${joinNames(names) || "the other owners"}. It takes effect once every other owner agrees.`;
+  return `Sent for approval to ${joinNames(names) || "the other owners"}. It takes effect once all required reviewers agree.`;
 }
 
 /**
