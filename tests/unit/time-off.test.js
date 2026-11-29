@@ -15,8 +15,16 @@ vi.mock("../../js/core/session.js", () => ({
     permissions: [],
   }),
 }));
-const { affectedShifts, canCancel, dayRange, daysIn, daysProblem, showTimeOff, statusText } =
-  await import("../../js/pages/time-off.js");
+const {
+  affectedShifts,
+  canCancel,
+  dayPieces,
+  dayRange,
+  daysIn,
+  daysProblem,
+  showTimeOff,
+  statusText,
+} = await import("../../js/pages/time-off.js");
 const { askForTimeOff, cancelTimeOff, myRequests } = await import("../../js/api/time-off.js");
 
 afterEach(() => {
@@ -102,6 +110,20 @@ describe("the rules", () => {
       (found) => found.id,
     );
     expect(ids).toEqual(["overnight-into", "day", "overnight-out"]);
+  });
+
+  it("splits a long window into pieces the shifts API accepts", () => {
+    // 31 days or fewer: one piece. 33 (a 30-day request's window): 31, then 2.
+    expect(dayPieces("2026-12-01", "2026-12-31")).toEqual([
+      { from: "2026-12-01", to: "2026-12-31" },
+    ]);
+    expect(dayPieces("2026-12-10", "2027-01-11")).toEqual([
+      { from: "2026-12-10", to: "2027-01-09" },
+      { from: "2027-01-10", to: "2027-01-11" },
+    ]);
+    expect(dayPieces("2026-12-10", "2026-12-10")).toEqual([
+      { from: "2026-12-10", to: "2026-12-10" },
+    ]);
   });
 
   it("checks the days before sending", () => {
@@ -250,6 +272,65 @@ describe("the page", () => {
     expect(affected).toContain("Friday, December 11, 10:00 PM - 6:00 AM, Kitchen");
     expect(affected).toContain("Saturday, December 12, 10:00 AM - 2:00 PM, Kitchen");
     expect(affected).not.toContain("Friday, December 11, 10:00 AM"); // s0 ends before the day
+  });
+
+  // Review of #94: the longest request (30 days) needs a 33-day window, and the shifts API
+  // refuses more than 31 days with 422, which made the preview disappear.
+  it("previews the longest request, asking at most 31 days at a time", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    loadPage("time-off.html");
+    /** @type {string[][]} */
+    const asked = [];
+    serve((url) => {
+      if (url.startsWith("/api/departments")) return { items: [], next_cursor: null };
+      if (url.startsWith("/api/shifts")) {
+        const query = new URL(url, "http://x").searchParams;
+        const from = query.get("from") ?? "";
+        const to = query.get("to") ?? "";
+        asked.push([from, to]);
+        // As the API: more than 31 days is refused (the stand-in answers nothing).
+        if (daysIn(from, to) > 31) return { items: [], next_cursor: null };
+        // One shift on the first day and one on the last, each in the piece it starts in.
+        const items = [
+          ["s-first", "2026-12-12T16:00:00Z", "2026-12-12T20:00:00Z"],
+          ["s-last", "2027-01-10T16:00:00Z", "2027-01-10T20:00:00Z"],
+        ]
+          .filter(([, startsAt]) => {
+            const day = startsAt.slice(0, 10);
+            return day >= from && day <= to;
+          })
+          .map(([id, startsAt, endsAt]) => ({
+            id,
+            department: { id: "d1", name: "Kitchen" },
+            employee: { id: "ana", display_name: "Ana" },
+            starts_at: startsAt,
+            ends_at: endsAt,
+            timezone: "America/Chicago",
+            status: "scheduled",
+          }));
+        return { items, next_cursor: null };
+      }
+      return { items: [] };
+    });
+    await showTimeOff();
+    const first = /** @type {HTMLInputElement} */ (document.getElementById("first-day"));
+    const last = /** @type {HTMLInputElement} */ (document.getElementById("last-day"));
+    first.value = "2026-12-12";
+    first.dispatchEvent(new Event("change"));
+    last.value = "2027-01-10"; // 30 days, the most one request may cover
+    last.dispatchEvent(new Event("change"));
+    await settle();
+    await settle();
+    const longest = asked.slice(-2);
+    expect(longest).toEqual([
+      ["2026-12-10", "2027-01-09"],
+      ["2027-01-10", "2027-01-11"],
+    ]);
+    expect(asked.every(([from, to]) => daysIn(from, to) <= 31)).toBe(true);
+    const affected = document.getElementById("affected")?.textContent ?? "";
+    expect(affected).toContain("2 of your shifts fall on these days");
+    expect(affected).toContain("December 12");
+    expect(affected).toContain("January 10");
   });
 
   it("offers no cancel button without the right to cancel", async () => {

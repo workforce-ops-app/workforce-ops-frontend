@@ -21,6 +21,10 @@ import { addDays, dayKey, formatTimeRange, zonedTimeToUtc } from "../core/time.j
 /** The most days one request may cover (the API's limit). */
 export const MAX_DAYS = 30;
 
+/** The most days one GET /api/shifts may ask for, both ends included (the API's limit,
+ * workforce-ops-backend app/modules/schedules/service.py MAX_DAYS; more answers 422). */
+export const SHIFT_LIST_DAYS = 31;
+
 // --- Small rules, exported for the tests --------------------------------------------------
 
 /**
@@ -106,6 +110,23 @@ export function daysIn(first, last) {
   return (
     Math.round((Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86400000) + 1
   );
+}
+
+/**
+ * Split the days from..to (both included) into pieces the shifts API accepts: each at
+ * most SHIFT_LIST_DAYS long, in order, with no day in two pieces (review of #94: the
+ * preview's wider window for a 30-day request is 33 days).
+ * @param {string} from "YYYY-MM-DD"
+ * @param {string} to
+ * @returns {{ from: string, to: string }[]}
+ */
+export function dayPieces(from, to) {
+  const pieces = [];
+  for (let start = from; start <= to; start = addDays(start, SHIFT_LIST_DAYS)) {
+    const end = addDays(start, SHIFT_LIST_DAYS - 1);
+    pieces.push({ from: start, to: end < to ? end : to });
+  }
+  return pieces;
 }
 
 /**
@@ -219,7 +240,15 @@ async function preview(first, last) {
     // workplace zone. A shift is at most 12 hours long and zones are at most 26 hours
     // apart, so asking from two days before to one day after takes in every shift that
     // could overlap; affectedShifts() then keeps exactly the ones approval would open.
-    const nearby = await listShifts({ from: addDays(first, -2), to: addDays(last, 1), mine: true });
+    // That window can be longer than one list request may be (33 days for 30 days off),
+    // so it is asked for in pieces (dayPieces) and the answers are put together. A shift
+    // belongs to the one day it starts, so no shift comes twice; the ID check is a guard.
+    const answers = await Promise.all(
+      dayPieces(addDays(first, -2), addDays(last, 1)).map((piece) =>
+        listShifts({ ...piece, mine: true }),
+      ),
+    );
+    const nearby = [...new Map(answers.flat().map((shift) => [shift.id, shift])).values()];
     const shifts = affectedShifts(nearby, first, last, zone);
     if (count !== previewCount) return;
     area.replaceChildren(
