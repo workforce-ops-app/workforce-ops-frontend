@@ -19,7 +19,8 @@ vi.mock("../../js/core/session.js", () => ({
 const { decisionLine, reviewState, shiftLine, showReview, statusLabel } =
   await import("../../js/pages/time-off-review.js");
 const { decideTimeOff, teamRequests } = await import("../../js/api/time-off.js");
-const { showWaitingCount } = await import("../../js/components/app-shell.js");
+const { forgetWaitingRequests, showWaitingCount } =
+  await import("../../js/components/app-shell.js");
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -199,6 +200,48 @@ describe("the page", () => {
     expect(dialog.textContent).toContain("their shift on these days becomes an open shift");
   });
 
+  it("counts the badge again after each decision (review of #98)", async () => {
+    // Five waiting; each decision takes the decided one off the server's list.
+    forgetWaitingRequests();
+    let waiting = ["t1", "t2", "t3", "t4", "t5"].map((id) => detail({ id }));
+    serve((url) => {
+      if (url.startsWith("/api/departments")) {
+        return { items: [{ id: "d1", name: "Kitchen", timezone: null }], next_cursor: null };
+      }
+      if (url.startsWith("/api/time-off-requests/waiting")) return { items: waiting };
+      const decided = url.match(/\/api\/time-off-requests\/(t\d)\/(approve|deny)/);
+      if (decided) {
+        waiting = waiting.filter((one) => one.id !== decided[1]);
+        return detail({ id: decided[1], status: decided[2] === "approve" ? "approved" : "denied" });
+      }
+      const one = url.match(/\/api\/time-off-requests\/(t\d)/);
+      if (one) return waiting.find((r) => r.id === one[1]) ?? detail({ id: one[1] });
+      return { items: [] };
+    });
+    loadPage("time-off-review.html");
+    await showReview();
+    await showWaitingCount(); // as page load does, before any decision
+    const badge = () => document.querySelector("[data-waiting-count]")?.textContent;
+    expect(badge()).toBe("5");
+
+    /** @param {"Approve" | "Deny"} label */
+    async function decideFirst(label) {
+      const button = [...document.querySelectorAll("#waiting-list button")].find(
+        (b) => b.textContent === label,
+      );
+      /** @type {HTMLButtonElement} */ (button).click();
+      await settle();
+      /** @type {HTMLFormElement} */ (document.querySelector("dialog form")).requestSubmit();
+      for (let i = 0; i < 10; i += 1) await settle();
+    }
+    await decideFirst("Approve");
+    expect(document.querySelectorAll("#waiting-list > li")).toHaveLength(4);
+    expect(badge()).toBe("4");
+    await decideFirst("Deny");
+    expect(document.querySelectorAll("#waiting-list > li")).toHaveLength(3);
+    expect(badge()).toBe("3");
+  });
+
   it("lists team requests by status", async () => {
     loadPage("time-off-review.html");
     serveWith(detail({ status: "approved" }));
@@ -211,6 +254,8 @@ describe("the page", () => {
 describe("the waiting count in the menu", () => {
   /** @param {number} count */
   function menu(count) {
+    // Each call stands for a new page load, which asks the server again.
+    forgetWaitingRequests();
     document.body.innerHTML =
       '<a href="/pages/time-off-review.html"><span data-waiting-count hidden></span></a>';
     serve(() => ({ items: Array.from({ length: count }, (_, i) => ({ id: String(i) })) }));
