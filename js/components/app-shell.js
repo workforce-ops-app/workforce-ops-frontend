@@ -158,7 +158,10 @@ export function waitingRequests() {
   return waiting;
 }
 
-/** Ask again on the next call (for the tests: in the browser, each page load starts fresh). */
+/**
+ * Ask again on the next call: after a change to the waiting requests (a review decision),
+ * and in the tests, where each test stands for a new page load.
+ */
 export function forgetWaitingRequests() {
   waiting = null;
 }
@@ -169,10 +172,16 @@ export function forgetWaitingRequests() {
  * tier, so the count is how reviewers notice new requests; it is loaded again on every
  * page load. Only for people with time_off.review, and only where the page has the spot
  * (data-waiting-count). A failure just leaves the count out.
+ *
+ * On page load the count shares its request with the home screen (waitingRequests). After
+ * a decision the shared list is out of date, so the review page passes fresh: true to ask
+ * the server again (review of #98: the badge kept the count from page load).
+ * @param {{ fresh?: boolean }} [options]
  */
-export async function showWaitingCount() {
+export async function showWaitingCount({ fresh = false } = {}) {
   const spot = document.querySelector("[data-waiting-count]");
   if (!(spot instanceof HTMLElement) || !can("time_off.review")) return;
+  if (fresh) forgetWaitingRequests();
   try {
     const count = (await waitingRequests()).length;
     spot.textContent = count >= 200 ? "200+" : String(count);
