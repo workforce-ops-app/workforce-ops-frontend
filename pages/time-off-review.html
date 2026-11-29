@@ -48,9 +48,9 @@
         <a
           class="tab-bar__link"
           href="/pages/time-off-review.html"
+          aria-current="page"
           data-permission="time_off.review"
           hidden
-          aria-current="page"
         >
           <span class="icon icon--people" aria-hidden="true"></span>
           Review time off
@@ -60,6 +60,11 @@
         <a class="tab-bar__link" href="/pages/schedule.html" data-permission="schedule.view" hidden>
           <span class="icon icon--people" aria-hidden="true"></span>
           Department
+        </a>
+        <!-- No permission: everyone signed in reads the announcements meant for them. -->
+        <a class="tab-bar__link" href="/pages/announcements.html">
+          <span class="icon icon--announcement" aria-hidden="true"></span>
+          Announcements
         </a>
         <a
           class="tab-bar__link"
