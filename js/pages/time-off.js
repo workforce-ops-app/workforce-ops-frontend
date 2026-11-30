@@ -13,7 +13,7 @@ import { actionButton, reportProblem, say } from "../components/admin-page.js";
 import { startSignedInPage } from "../components/app-shell.js";
 import { confirmChange } from "../components/confirm-dialog.js";
 import { el, setText } from "../core/dom.js";
-import { currentSession } from "../core/session.js";
+import { can, currentSession } from "../core/session.js";
 import { addDays, dayKey, formatTimeRange } from "../core/time.js";
 import { answerText, dayRange, daysIn, shiftWhen, statusText } from "../core/time-off-words.js";
 
@@ -21,6 +21,9 @@ import { answerText, dayRange, daysIn, shiftWhen, statusText } from "../core/tim
 export { dayRange, daysIn, statusText };
 
 /** @typedef {import("../api/time-off.js").TimeOff} TimeOff */
+
+/** The Review tab's page, where reviewers who cannot ask for time off are sent. */
+const REVIEW_PAGE = "/pages/time-off-review.html";
 
 /** The most days one request may cover (the API's limit). */
 export const MAX_DAYS = 30;
@@ -63,7 +66,16 @@ function today() {
   return dayKey(new Date(), zone);
 }
 
-export async function showTimeOff() {
+export async function showTimeOff(
+  navigate = (/** @type {string} */ path) => location.replace(path),
+) {
+  // The Review tab (#127): someone who may review time off but not ask for it (possible
+  // with a custom role) has nothing to do on My requests, so the Time off menu entry
+  // takes them straight to Review. replace(): the back button does not return here.
+  if (!can("time_off.request_self") && can("time_off.review")) {
+    navigate(REVIEW_PAGE);
+    return;
+  }
   const session = currentSession();
   zone = session?.company.timezone ?? "UTC";
   try {

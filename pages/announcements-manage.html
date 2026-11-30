@@ -41,24 +41,17 @@
           <span class="icon icon--calendar" aria-hidden="true"></span>
           My week
         </a>
+        <!-- Time off and its Review tab (#127): shown to people who ask for time off
+             or review it. The count is how many requests wait for this person's
+             review, filled in on every page load. -->
         <a
           class="tab-bar__link"
           href="/pages/time-off.html"
-          data-permission="time_off.request_self"
+          data-permission-any="time_off.request_self time_off.review"
           hidden
         >
           <span class="icon icon--lounge" aria-hidden="true"></span>
           Time off
-        </a>
-        <a
-          class="tab-bar__link"
-          href="/pages/time-off-review.html"
-          data-permission="time_off.review"
-          hidden
-        >
-          <span class="icon icon--clock" aria-hidden="true"></span>
-          Review time off
-          <!-- How many requests wait for this person; filled in on every page load. -->
           <span class="tab-bar__count" data-waiting-count hidden></span>
         </a>
         <a class="tab-bar__link" href="/pages/schedule.html" data-permission="schedule.view" hidden>
