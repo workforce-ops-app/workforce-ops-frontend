@@ -142,7 +142,10 @@ function textFields(values) {
  *
  * @param {{ reload: () => Promise<unknown> }} options reload: load the week again (the
  *   page's own loading, so it waits its turn behind a week change in progress)
- * @returns {{ update: (context: WeekContext | null) => void }}
+ * Also returns unselect(), which the page calls with the shifts the people menu has just
+ * hidden: a shift the person can no longer see must not stay in a change they send (#103).
+ *
+ * @returns {{ update: (context: WeekContext | null) => void, unselect: (ids: Iterable<string>) => void }}
  */
 export function weekEditor(options) {
   const tools = document.getElementById("edit-tools");
@@ -151,7 +154,7 @@ export function weekEditor(options) {
   // Without schedule.edit nothing is set up at all: no button, no select boxes. (The
   // server would refuse every change anyway; this only keeps the page simple.)
   if (!tools || !bar || !main || !can("schedule.edit")) {
-    return { update: () => {} };
+    return { update: () => {}, unselect: () => {} };
   }
   // The same element, known to exist from here on (for the functions below).
   const page = main;
@@ -340,6 +343,17 @@ export function weekEditor(options) {
       if (box instanceof HTMLInputElement && box.dataset.pick === id) box.checked = on;
     }
     renderBar();
+  }
+
+  /**
+   * Unselect these shifts if they are selected (the people menu hid them). The bar is
+   * drawn again only when something changed, so a refusal shown there is kept otherwise.
+   * @param {Iterable<string>} ids
+   */
+  function unselect(ids) {
+    for (const id of ids) {
+      if (selected.has(id)) select(id, false);
+    }
   }
 
   // --- The bar for selected shifts ----------------------------------------------------
@@ -711,5 +725,5 @@ export function weekEditor(options) {
     if (done) await saved("Shift cancelled.");
   }
 
-  return { update };
+  return { update, unselect };
 }

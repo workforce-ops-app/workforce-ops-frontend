@@ -667,6 +667,21 @@ describe("Department week: the people menu", () => {
     );
   });
 
+  it("sets the filters aside on the narrow layout, where the menu is not shown", async () => {
+    // The day cards show everyone below 64rem, so the tiles must count everyone too
+    // (review of #103); the choice itself is kept for the wide layout.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    try {
+      filters.hidden.add("u2");
+      await showWeek(`?week=${MONDAY}`);
+      expect(tile("Shifts")).toBe("3");
+      expect(document.querySelector("#stats .stats__filter")).toBeNull();
+      expect(filters.hidden.has("u2")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the choices when another week loads", async () => {
     await showWeek(`?week=${MONDAY}`);
     toggle("Ana Diaz").click();
