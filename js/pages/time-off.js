@@ -13,8 +13,8 @@ import { actionButton, reportProblem, say } from "../components/admin-page.js";
 import { startSignedInPage } from "../components/app-shell.js";
 import { confirmChange } from "../components/confirm-dialog.js";
 import { el, setText } from "../core/dom.js";
-import { currentSession } from "../core/session.js";
-import { addDays, dayKey, formatTimeRange } from "../core/time.js";
+import { can, currentSession } from "../core/session.js";
+import { addDays, dayKey, formatTimeRange, zonedTimeToUtc } from "../core/time.js";
 import { answerText, dayRange, daysIn, shiftWhen, statusText } from "../core/time-off-words.js";
 
 // Exported again for the tests, which check them with the page.
@@ -24,6 +24,10 @@ export { dayRange, daysIn, statusText };
 
 /** The most days one request may cover (the API's limit). */
 export const MAX_DAYS = 30;
+
+/** The most days one GET /api/shifts may ask for, both ends included (the API's limit,
+ * workforce-ops-backend app/modules/schedules/service.py MAX_DAYS; more answers 422). */
+export const SHIFT_LIST_DAYS = 31;
 
 // --- Small rules, exported for the tests --------------------------------------------------
 
@@ -36,6 +40,50 @@ export const MAX_DAYS = 30;
 export function canCancel(request, today) {
   if (["collecting", "pending", "escalated"].includes(request.status)) return true;
   return request.status === "approved" && request.first_day > today;
+}
+
+/**
+ * The shifts approving the request would open (review of #94, point 1): the same rule as
+ * the API's approval (workforce-ops-backend app/modules/time_off/review.py), so the
+ * preview never shows fewer shifts than approval takes. Those are the person's
+ * *scheduled* shifts that *overlap* the days, from the first day's midnight to the
+ * midnight after the last day, in the workplace zone. An overnight shift that starts the
+ * evening before the first day and runs into it counts, although it belongs to that
+ * evening's day on the schedule.
+ * @template {{ status: string, starts_at: string, ends_at: string }} S
+ * @param {S[]} shifts
+ * @param {string} first "YYYY-MM-DD"
+ * @param {string} last
+ * @param {string} timeZone the person's workplace zone
+ * @returns {S[]}
+ */
+export function affectedShifts(shifts, first, last, timeZone) {
+  const begins = Date.parse(zonedTimeToUtc(first, "00:00", timeZone));
+  const ends = Date.parse(zonedTimeToUtc(addDays(last, 1), "00:00", timeZone));
+  // Two time ranges overlap when each starts before the other ends.
+  return shifts.filter(
+    (shift) =>
+      shift.status === "scheduled" &&
+      Date.parse(shift.starts_at) < ends &&
+      Date.parse(shift.ends_at) > begins,
+  );
+}
+
+/**
+ * Split the days from..to (both included) into pieces the shifts API accepts: each at
+ * most SHIFT_LIST_DAYS long, in order, with no day in two pieces (review of #94: the
+ * preview's wider window for a 30-day request is 33 days).
+ * @param {string} from "YYYY-MM-DD"
+ * @param {string} to
+ * @returns {{ from: string, to: string }[]}
+ */
+export function dayPieces(from, to) {
+  const pieces = [];
+  for (let start = from; start <= to; start = addDays(start, SHIFT_LIST_DAYS)) {
+    const end = addDays(start, SHIFT_LIST_DAYS - 1);
+    pieces.push({ from: start, to: end < to ? end : to });
+  }
+  return pieces;
 }
 
 /**
@@ -152,9 +200,20 @@ async function preview(first, last) {
     return;
   }
   try {
-    const shifts = (await listShifts({ from: first, to: last, mine: true })).filter(
-      (shift) => shift.status !== "cancelled",
+    // The list API gives the shifts that *start* on the days asked for, each in its own
+    // workplace zone. A shift is at most 12 hours long and zones are at most 26 hours
+    // apart, so asking from two days before to one day after takes in every shift that
+    // could overlap; affectedShifts() then keeps exactly the ones approval would open.
+    // That window can be longer than one list request may be (33 days for 30 days off),
+    // so it is asked for in pieces (dayPieces) and the answers are put together. A shift
+    // belongs to the one day it starts, so no shift comes twice; the ID check is a guard.
+    const answers = await Promise.all(
+      dayPieces(addDays(first, -2), addDays(last, 1)).map((piece) =>
+        listShifts({ ...piece, mine: true }),
+      ),
     );
+    const nearby = [...new Map(answers.flat().map((shift) => [shift.id, shift])).values()];
+    const shifts = affectedShifts(nearby, first, last, zone);
     if (count !== previewCount) return;
     area.replaceChildren(
       shifts.length
@@ -226,7 +285,9 @@ function requestCard(request) {
       }),
     );
   }
-  if (canCancel(request, today())) {
+  // Only with the right to cancel (review of #94, point 2): without it the API refuses
+  // with 403, so the button would only lead to an error.
+  if (canCancel(request, today()) && can("time_off.cancel_self")) {
     buttons.push(
       actionButton("Cancel request", () => cancel(request), {
         className: "button button--danger-outline",

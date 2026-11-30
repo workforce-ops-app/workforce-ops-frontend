@@ -16,6 +16,8 @@ import { api } from "./client.js";
  *   offers_close_at?: string | null, sent_up_at?: string | null,
  *   progress?: Progress | null,
  * }} TimeOff
+ * Moments (starts_at, ends_at, created_at, decided_at, ...) are UTC with their Z, as in the
+ * schedule API (workforce-ops-backend #219), so new Date() reads them the same in any zone.
  *   collecting: asked with "Offer Shift Swap / Coverage" and still with the coworkers
  *   (docs/features/coverage.md); offers_close_at is when it goes up by itself.
  * @typedef {{ approver_id: string, approver_name: string, decision: "approve" | "deny" }} Step
