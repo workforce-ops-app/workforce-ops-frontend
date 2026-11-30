@@ -256,6 +256,21 @@ describe("the bar for selected shifts", () => {
     expect(boxes().every((b) => !b.checked)).toBe(true);
   });
 
+  it("unselects the shifts the page hides, and leaves the rest selected", () => {
+    // The people menu hid s1's person (review of #103): s1 must not stay in the selection.
+    const { editor } = setUp([shift("s1", MONDAY), shift("s2", DAYS[1])]);
+    toggle().click();
+    tick(boxes()[0]);
+    tick(boxes()[1]);
+
+    editor.unselect(["s1", "not-selected"]);
+    expect(get(".batch-bar__count").textContent).toBe("1 shift selected");
+    expect(boxes().map((b) => b.checked)).toEqual([false, true]);
+
+    editor.unselect(["s2"]);
+    expect(get("#batch-bar").hidden).toBe(true);
+  });
+
   it("assigns a small selection straight away, without confirm_count, then reloads", async () => {
     setUp([shift("s1", MONDAY), shift("s2", DAYS[1], { employee: null, status: "open" })], {
       people: [{ id: "u2", display_name: "Ben Okafor" }],

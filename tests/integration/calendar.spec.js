@@ -250,3 +250,108 @@ test("a red line marks the time it is now in today's column", async ({ page }) =
   // Placed through the CSSOM: the policy refused nothing.
   expect(refused).toEqual([]);
 });
+
+test("hiding a person unselects their shifts, and the narrow layout counts everyone", async ({
+  page,
+}) => {
+  // Review of #103. P1: a shift selected in edit mode stayed in the bar after its person
+  // was hidden, so Make open changed a shift that was off the screen. P2: on the narrow
+  // layout (no menu, every shift in the day cards) the tiles still counted the filter.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A scheduler, and a week far ahead, so every shift can still change.
+  const later = (/** @type {string} */ moment) => moment.replace("2026-10", "2099-10");
+  await page.route("**/api/sessions/current", (route) =>
+    route.fulfill({
+      json: { ...SESSION, permissions: [...SESSION.permissions, "schedule.edit"] },
+    }),
+  );
+  await page.route("**/api/departments*", (route) =>
+    route.fulfill({ json: { items: DEPARTMENTS, next_cursor: null } }),
+  );
+  await page.route("**/api/shifts?*", (route) =>
+    route.fulfill({
+      json: {
+        items: KITCHEN.map((s) => ({
+          ...s,
+          starts_at: later(s.starts_at),
+          ends_at: later(s.ends_at),
+        })),
+        next_cursor: null,
+      },
+    }),
+  );
+  await page.goto("/pages/schedule.html?week=2099-10-05&department=d1");
+
+  // Select Ben's Monday shift in the calendar.
+  await page.getByRole("button", { name: "Edit week" }).click();
+  const benBox = page.locator("#calendar input[data-pick='s2']");
+  await benBox.check();
+  const bar = page.locator("#batch-bar");
+  await expect(bar).toContainText("1 shift selected");
+
+  // Hide Ben: his shift leaves the selection, and the bar goes with it.
+  const menu = page.getByRole("region", { name: "People" });
+  await menu.getByRole("button", { name: /Ben Okafor/ }).click();
+  await expect(bar).toBeHidden();
+  await expect(page.locator("#stats .stats__filter")).toContainText("2 of 3 people");
+
+  // The narrow layout: the filter is set aside, so the tiles count all three shifts.
+  const shiftsTile = page
+    .locator("#stats .stat")
+    .filter({ has: page.locator(".stat__label", { hasText: /^Shifts$/ }) });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator("#stats .stats__filter")).toHaveCount(0);
+  await expect(shiftsTile.locator(".stat__value")).toHaveText("3");
+
+  // Wide again: the choice is still there, and applies again.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator("#stats .stats__filter")).toContainText("2 of 3 people");
+  await expect(shiftsTile.locator(".stat__value")).toHaveText("2");
+});
+
+test("the people menu hides a person's blocks and gives the others their width back", async ({
+  page,
+}) => {
+  // The menu sits on the left of the calendar on a laptop (#83).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const refused = watchPolicy(page);
+  await openWeek(page);
+
+  const menu = page.getByRole("region", { name: "People" });
+  await expect(menu).toBeVisible();
+  const calendar = page.locator("#calendar");
+  const monday = calendar.locator(".week-calendar__day[data-day='2026-10-05']");
+  const anaBlock = monday.locator(".week-calendar__block[data-person='u1']");
+  const benBlock = monday.locator(".week-calendar__block[data-person='u2']");
+  await expect(benBlock).toBeVisible();
+  // The menu is beside the calendar, not above it.
+  expect((await box(menu)).x + (await box(menu)).width).toBeLessThanOrEqual(
+    (await box(calendar)).x + 1,
+  );
+
+  // Switch Ben off: his block goes, and Ana's takes the whole Monday column again.
+  const ben = menu.getByRole("button", { name: /Ben Okafor/ });
+  await expect(ben).toHaveAttribute("aria-pressed", "true");
+  await ben.click();
+  await expect(ben).toHaveAttribute("aria-pressed", "false");
+  await expect(benBlock).toBeHidden();
+  const column = await box(monday);
+  await expect.poll(async () => (await box(anaBlock)).width).toBeGreaterThan(column.width - 10);
+  await expect(page.locator("#stats .stats__filter")).toContainText("2 of 3 people");
+
+  // Search: only Cara's night shift (both pieces) is left.
+  await menu.getByLabel("Search names").fill("cara");
+  await expect(anaBlock).toBeHidden();
+  await expect(calendar.locator(".week-calendar__block:visible")).toHaveCount(2);
+  await expect(menu.getByRole("status")).toHaveText("1 of 3 people shown");
+
+  // Clear filters: everyone is back.
+  await menu.getByRole("button", { name: "Clear filters" }).click();
+  await expect(calendar.locator(".week-calendar__block:visible")).toHaveCount(4);
+  await expect(page.locator("#stats .stats__filter")).toHaveCount(0);
+  expect(refused).toEqual([]);
+
+  // On a phone the calendar is hidden, and so is the menu (the day cards show instead).
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(menu).toBeHidden();
+});
