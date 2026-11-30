@@ -15,6 +15,8 @@ import { api } from "./client.js";
  *   not_reviewed: boolean, created_at: string, decided_at: string | null,
  *   progress?: Progress | null,
  * }} TimeOff
+ * Moments (starts_at, ends_at, created_at, decided_at, ...) are UTC with their Z, as in the
+ * schedule API (workforce-ops-backend #219), so new Date() reads them the same in any zone.
  * @typedef {{ approver_id: string, approver_name: string, decision: "approve" | "deny" }} Step
  * @typedef {{ decided: Step[], waiting_for: { id: string, display_name: string }[] }} Progress
  *   While a request is open: who decided so far and who still has to (null once settled).
