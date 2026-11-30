@@ -34,12 +34,14 @@ describe("affected shifts from a browser in another time zone", () => {
       department_id: "d1",
       starts_at: "2026-12-12T04:00:00Z",
       ends_at: "2026-12-12T12:00:00Z",
+      timezone: "America/Chicago",
     };
     const daytime = {
       id: "s2",
       department_id: "d1",
       starts_at: "2026-12-12T16:00:00Z",
       ends_at: "2026-12-12T20:00:00Z",
+      timezone: "America/Chicago",
     };
     expect(shiftLine(overnight, departments, "UTC")).toBe(
       "Friday, December 11, 10:00 PM - 6:00 AM, Kitchen",

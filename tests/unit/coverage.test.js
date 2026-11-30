@@ -68,7 +68,11 @@ const WANTED = {
   department_id: "d1",
   starts_at: "2026-11-24T14:00:00Z",
   ends_at: "2026-11-24T22:00:00Z",
+  timezone: ZONE,
 };
+
+/** Cara's days, Monday 23 to Friday 27 November, as whole days in Chicago (UTC-6). */
+const DAYS = { days_start: "2026-11-23T06:00:00Z", days_end: "2026-11-28T06:00:00Z" };
 
 /**
  * One of Ben's own shifts, as GET /api/shifts sends it.
@@ -185,15 +189,38 @@ describe("the swap choices", () => {
       myShift("open", "2026-11-30T14:00:00Z", { status: "open" }),
       myShift("past", "2026-11-18T14:00:00Z"),
     ];
-    const kept = swapChoices(WANTED, shifts, request(), NOW).map((shift) => shift.id);
+    const kept = swapChoices(WANTED, shifts, DAYS, NOW).map((shift) => shift.id);
     expect(kept).toEqual(["before", "after"]);
+  });
+
+  // Review of #113: the API refuses any swap shift that overlaps the requested days at
+  // all, as whole days in the employee's workplace zone; the list checked only the day a
+  // shift starts on, in the shift's own zone.
+  it("leaves out a night shift that runs into the first day", () => {
+    // Sunday 22 November, 7:00 PM to 3:00 AM Monday in Chicago: starts outside, ends inside.
+    const shifts = [myShift("night", "2026-11-23T01:00:00Z")];
+    expect(swapChoices(WANTED, shifts, DAYS, NOW)).toEqual([]);
+  });
+
+  it("reads the days in the employee's workplace zone, not the shift's", () => {
+    // Cara works in Denver (UTC-7): her days run from 07:00 UTC on the 23rd to 07:00 UTC on
+    // the 28th. Ben's shifts are on Chicago time.
+    const denver = { days_start: "2026-11-23T07:00:00Z", days_end: "2026-11-28T07:00:00Z" };
+    const shifts = [
+      // Monday 12:10 AM to 12:50 AM in Chicago: still Sunday night in Denver, so allowed.
+      myShift("early", "2026-11-23T06:10:00Z", { ends_at: "2026-11-23T06:50:00Z" }),
+      // Saturday 12:00 AM in Chicago: still Friday, a requested day, in Denver.
+      myShift("late", "2026-11-28T06:00:00Z"),
+    ];
+    const kept = swapChoices(WANTED, shifts, denver, NOW).map((shift) => shift.id);
+    expect(kept).toEqual(["early"]);
   });
 });
 
 describe("the coworker's card", () => {
   /** @param {Partial<import("../../js/api/time-off.js").Offerable>} [overrides] */
   function card(overrides = {}, onChange = vi.fn().mockResolvedValue(undefined)) {
-    const item = { request: request(), shifts: [WANTED], answers: [], ...overrides };
+    const item = { request: request(), shifts: [WANTED], answers: [], ...DAYS, ...overrides };
     const myShifts = [myShift("s9", "2026-11-30T14:00:00Z")];
     const made = offerCard(item, { zone: ZONE, myShifts, now: NOW, onChange });
     document.body.append(made);
@@ -217,6 +244,24 @@ describe("the coworker's card", () => {
     expect(made.querySelector("img, b")).toBeNull();
     expect(made.textContent).toContain("Tuesday, November 24, 8:00 AM - 4:00 PM");
     expect(made.textContent).toContain("You have not answered.");
+  });
+
+  // Review of #113: with the company on Chicago time and Kitchen on Denver time, the card
+  // showed the shift an hour later than the employee saw it.
+  it("shows each shift in its own zone, and a saved swap too, not the company's", () => {
+    const denver = "America/Denver";
+    const made = card({
+      shifts: [{ ...WANTED, timezone: denver }],
+      answers: [
+        offer({
+          answer: "swap",
+          swap_shift: { ...WANTED, id: "s9", starts_at: "2026-11-30T14:00:00Z", timezone: denver },
+        }),
+      ],
+    });
+    // 14:00 UTC is 7:00 AM in Denver (8:00 AM in Chicago, the company's zone).
+    expect(made.textContent).toContain("Tuesday, November 24, 7:00 AM - 3:00 PM");
+    expect(made.textContent).toContain("You offer a swap: Monday, November 30, 7:00 AM - 3:00 PM");
   });
 
   it("offers Cover, a swap of one of their own shifts, and Decline", async () => {
@@ -269,7 +314,7 @@ describe("the home screen", () => {
     loadPage("my-shifts.html");
     serve((url) =>
       url.startsWith("/api/time-off-requests/offerable")
-        ? { items: [{ request: request(), shifts: [WANTED], answers: [] }] }
+        ? { items: [{ request: request(), shifts: [WANTED], answers: [], ...DAYS }] }
         : { items: [], next_cursor: null },
     );
     await showOffers();

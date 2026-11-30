@@ -119,12 +119,15 @@ export function daysIn(first, last) {
 
 /**
  * When a shift is, in words: "Tuesday, November 24, 8:00 AM - 4:00 PM".
- * @param {{ starts_at: string, ends_at: string }} shift
- * @param {string} zone the workplace's time zone
+ * @param {{ starts_at: string, ends_at: string, timezone?: string }} shift
+ * @param {string} zone the workplace's time zone, used only for a shift without its own
  */
 export function shiftWhen(shift, zone) {
-  const day = dayKey(new Date(shift.starts_at), zone);
-  return `${dayRange(day, day)}, ${formatTimeRange(shift.starts_at, shift.ends_at, zone)}`;
+  // The shift's own zone first (review of #113): the same shift must read the same for
+  // the employee and the coworker, even when the department's zone is not the company's.
+  const where = shift.timezone || zone;
+  const day = dayKey(new Date(shift.starts_at), where);
+  return `${dayRange(day, day)}, ${formatTimeRange(shift.starts_at, shift.ends_at, where)}`;
 }
 
 /**

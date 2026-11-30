@@ -12,7 +12,6 @@
 import { ApiError, NetworkError } from "../api/client.js";
 import { answerOffer, withdrawOffer } from "../api/time-off.js";
 import { el, setText } from "../core/dom.js";
-import { dayKey } from "../core/time.js";
 import { answerText, dayRange, shiftWhen } from "../core/time-off-words.js";
 
 /** @typedef {import("../api/time-off.js").Offerable} Offerable */
@@ -21,20 +20,27 @@ import { answerText, dayRange, shiftWhen } from "../core/time-off-words.js";
 
 /**
  * The coworker's own shifts they could give for a swap of this shift: scheduled, not
- * started, in the same department, and outside the requested days (the API's rule; the
- * API also checks the person asking could work it).
+ * started, in the same department, and not overlapping the requested days at all (the
+ * API's rule in offers.offer_problem; the API also checks the person asking could work it).
  * @param {AffectedShift} wanted the requested shift
  * @param {Shift[]} mine the coworker's own shifts
- * @param {{ first_day: string, last_day: string }} request
+ * @param {{ days_start: string, days_end: string }} days where the requested days begin and
+ *   end, in the employee's workplace zone, as the API sends them on the card
  * @param {Date} now
  */
-export function swapChoices(wanted, mine, request, now) {
+export function swapChoices(wanted, mine, days, now) {
+  // The requested days as two moments, so the check is the same in every browser zone.
+  const daysStart = new Date(days.days_start);
+  const daysEnd = new Date(days.days_end);
   return mine.filter((shift) => {
+    // Step 1: only a scheduled shift still to come, in the same department.
     if (shift.status !== "scheduled" || new Date(shift.starts_at) <= now) return false;
     if (shift.department.id !== wanted.department_id) return false;
-    // Outside the time off: its day (in its own zone) is not one of the requested days.
-    const day = dayKey(new Date(shift.starts_at), shift.timezone);
-    return day < request.first_day || day > request.last_day;
+    // Step 2: outside the time off, the way the API checks it (review of #113): the whole
+    // shift, start to end, must stay clear of the requested days. Checking only the day it
+    // starts on let a night shift running into the first day through, and read the days
+    // in the wrong zone when the employee's workplace is not the company's.
+    return !(new Date(shift.starts_at) < daysEnd && new Date(shift.ends_at) > daysStart);
   });
 }
 
@@ -99,7 +105,7 @@ function shiftRow(item, shift, options) {
   }
 
   // Step 1: the swap choices, as a select of the person's own shifts.
-  const choices = swapChoices(shift, options.myShifts, item.request, options.now);
+  const choices = swapChoices(shift, options.myShifts, item, options.now);
   const label = `Your shift to give for ${shiftWhen(shift, options.zone)}`;
   const select = /** @type {HTMLSelectElement} */ (
     el(
