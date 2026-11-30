@@ -36,15 +36,40 @@
           <span class="icon icon--calendar" aria-hidden="true"></span>
           My week
         </a>
+        <a
+          class="tab-bar__link"
+          href="/pages/time-off.html"
+          data-permission="time_off.request_self"
+          hidden
+        >
+          <span class="icon icon--lounge" aria-hidden="true"></span>
+          Time off
+        </a>
+        <a
+          class="tab-bar__link"
+          href="/pages/time-off-review.html"
+          data-permission="time_off.review"
+          hidden
+        >
+          <span class="icon icon--people" aria-hidden="true"></span>
+          Review time off
+          <!-- How many requests wait for this person; filled in on every page load. -->
+          <span class="tab-bar__count" data-waiting-count hidden></span>
+        </a>
         <a class="tab-bar__link" href="/pages/schedule.html" data-permission="schedule.view" hidden>
           <span class="icon icon--people" aria-hidden="true"></span>
           Department
+        </a>
+        <!-- No permission: everyone signed in reads the announcements meant for them. -->
+        <a class="tab-bar__link" href="/pages/announcements.html">
+          <span class="icon icon--announcement" aria-hidden="true"></span>
+          Announcements
         </a>
         <a
           class="tab-bar__link"
           href="/pages/admin-people.html"
           aria-current="page"
-          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage"
+          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage security.view"
           hidden
         >
           <span class="icon icon--people" aria-hidden="true"></span>
@@ -71,6 +96,13 @@
           >Roles and owners</a
         >
         <a class="admin-nav__link" href="/pages/admin-approvals.html">Approvals</a>
+        <a
+          class="admin-nav__link"
+          href="/pages/admin-security.html"
+          data-permission="security.view"
+          hidden
+          >Security</a
+        >
       </nav>
       <h1>Departments and teams</h1>
       <p id="status" class="status" role="status">Loading…</p>
