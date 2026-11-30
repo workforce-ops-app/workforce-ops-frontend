@@ -204,6 +204,13 @@ describe("the Roles and owners screen's rules", () => {
       },
     };
     expect(ownerMessage(waiting, "Done.")).toMatch(/^Sent for approval to Bea\./);
+    // A waiting removal: the owner being removed is not a reviewer (decision 0032), so
+    // the words never say "every other owner" (review of #93, round 2, F3).
+    const removal = { ...waiting, request: { ...waiting.request, kind: "owner_remove" } };
+    expect(ownerMessage(removal, "Done.")).toBe(
+      "Sent for approval to Bea. It takes effect once all required reviewers agree.",
+    );
+    expect(ownerMessage(removal, "Done.")).not.toMatch(/every other owner/);
   });
 
   it("tags built-in and archived roles", () => {

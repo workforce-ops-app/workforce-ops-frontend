@@ -279,7 +279,8 @@ async function decide(request, decision, shiftCount) {
     `${decision === "approve" ? "Approved" : "Denied"}: ${request.employee_name}, ${days}. ${statusAfter(done)}`,
   );
   await drawWaiting();
-  await showWaitingCount();
+  // fresh: the list cached at page load still counts the request just decided.
+  await showWaitingCount({ fresh: true });
   if (can("time_off.view")) await drawTeam(currentFilter());
 }
 

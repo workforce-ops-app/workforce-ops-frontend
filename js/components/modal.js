@@ -20,7 +20,8 @@ import { el } from "../core/dom.js";
 export class PartlySaved extends Error {
   /**
    * @param {string} message what was saved and what was not, in plain words
-   * @param {unknown} cause why the second request failed
+   * @param {unknown} [cause] why the second request failed (left out when the message
+   *   already says why)
    */
   constructor(message, cause) {
     super(message, { cause });
@@ -41,6 +42,8 @@ export class PartlySaved extends Error {
 export function explainFailure(error) {
   // What was saved first, then why the rest was not.
   if (error instanceof PartlySaved) {
+    // No cause: the message already says it all (what was saved, and why the rest not).
+    if (error.cause === undefined) return error.message;
     const why = explainFailure(error.cause);
     return why === null ? null : `${error.message} ${why}`;
   }
