@@ -832,6 +832,48 @@ describe("adding shifts", () => {
 
     expect(button("Add shift").hasAttribute("disabled")).toBe(true);
   });
+
+  // Found in review of #109 (issue #130): Edit week could be switched on with no week
+  // loaded, showing edit mode with nothing to edit.
+  it("keeps Edit week off while no week is loaded, and on again once one is", () => {
+    const { editor } = setUp([shift("s1", MONDAY)]);
+
+    // The page starts loading another week (or the load failed): nothing to edit.
+    editor.update(null);
+    expect(toggle().hasAttribute("disabled")).toBe(true);
+    // A click on the switched-off button does not start edit mode.
+    toggle().click();
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expect(button("Add shift").hidden).toBe(true);
+
+    // The week has loaded: the button works again.
+    editor.update({
+      departmentId: "d1",
+      monday: MONDAY,
+      days: DAYS,
+      shifts: [shift("s1", MONDAY)],
+      people: null,
+      today: "2099-10-07",
+    });
+    expect(toggle().hasAttribute("disabled")).toBe(false);
+    toggle().click();
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("lets someone already editing press Done editing while the week loads again", () => {
+    const { editor } = setUp([shift("s1", MONDAY)]);
+    toggle().click();
+
+    // After a saved change the week loads again: edit mode stays, and so does the button.
+    editor.update(null);
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(toggle().hasAttribute("disabled")).toBe(false);
+
+    // Leaving edit mode before the week is back: the button goes off until it is.
+    toggle().click();
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expect(toggle().hasAttribute("disabled")).toBe(true);
+  });
 });
 
 describe("helpers", () => {
