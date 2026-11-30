@@ -63,7 +63,7 @@ let reload;
  * The page as the department week builds it: the edit tools, the week as day cards, and
  * the bar. Then edit mode, given this week.
  * @param {import("../../js/api/shifts.js").Shift[]} shifts
- * @param {{ permissions?: string[], people?: import("../../js/api/shifts.js").EmployeeRef[] | null }} [options]
+ * @param {{ permissions?: string[], people?: (import("../../js/api/shifts.js").EmployeeRef & { status?: string })[] | null }} [options]
  */
 function setUp(shifts, options = {}) {
   const permissions = options.permissions ?? ["schedule.view", "schedule.edit"];
@@ -795,6 +795,50 @@ describe("adding shifts", () => {
     editor.update(null);
 
     expect(button("Add shift").hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("deactivated people (#125)", () => {
+  // The department's people as GET /users?department_id= lists them: deactivated accounts
+  // included. Ana works s1 and has since been deactivated; Zoe never worked a shift.
+  const people = [
+    { id: "u1", display_name: "Ana Diaz", status: "deactivated" },
+    { id: "u2", display_name: "Ben Okafor", status: "active" },
+    { id: "u3", display_name: "Zoe Hart", status: "deactivated" },
+  ];
+  /** @param {string} selector */
+  const names = (selector) =>
+    [...document.querySelectorAll(`${selector} option`)].map((o) => o.textContent);
+
+  it("are not offered in the bar, even when they worked a shift that week", () => {
+    setUp([shift("s1", MONDAY)], { people });
+    toggle().click();
+    tick(boxes()[0]);
+    expect(names("#batch-person")).toEqual(["Ben Okafor"]);
+  });
+
+  it("are not offered when adding a shift", async () => {
+    setUp([shift("s1", MONDAY)], { people });
+    toggle().click();
+    button("Add shift").click();
+    await settle();
+    expect(names("#shift-form-person")).toEqual(["Open shift (nobody yet)", "Ben Okafor"]);
+  });
+
+  it("stay chosen in the change form of a shift they still work, so saving keeps them", async () => {
+    // Without them the person list would fall back to "Open shift" and saving would
+    // quietly unassign the shift.
+    setUp([shift("s1", MONDAY)], { people });
+    toggle().click();
+    get("#days [data-shift-id]").click();
+    button("Change shift", get(".shift-dialog")).click();
+    await settle();
+    expect(names("#shift-form-person")).toEqual([
+      "Open shift (nobody yet)",
+      "Ana Diaz",
+      "Ben Okafor",
+    ]);
+    expect(/** @type {HTMLSelectElement} */ (get("#shift-form-person")).value).toBe("u1");
   });
 });
 

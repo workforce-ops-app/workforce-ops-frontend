@@ -121,6 +121,20 @@ export function peopleFrom(people, ...shiftLists) {
 }
 
 /**
+ * The people a shift can be given to: everyone but deactivated accounts, who no longer
+ * work there (#125; the server refuses them anyway). The department's people come first in
+ * peopleFrom, so their status is kept even when they also worked a shift lately.
+ * keepId is the shift's current person, kept even if deactivated, so the change form still
+ * shows who works it instead of falling back to "Open shift" and unassigning it on save.
+ * @param {(EmployeeRef & { status?: string })[]} people
+ * @param {string | null} [keepId]
+ * @returns {EmployeeRef[]}
+ */
+export function assignable(people, keepId = null) {
+  return people.filter((person) => person.status !== "deactivated" || person.id === keepId);
+}
+
+/**
  * The text fields of the form as the API wants them: empty means none (null).
  * @param {ShiftFormValues} values
  */
@@ -171,7 +185,8 @@ export function weekEditor(options) {
   /** True while a change of the selection is being sent: the bar's buttons are off, so
    * quick clicks cannot send the same (or a conflicting) change twice. */
   let barBusy = false;
-  /** @type {EmployeeRef[]} the people offered in the person lists */
+  /** @type {(EmployeeRef & { status?: string })[]} everyone found for the person lists,
+   * deactivated accounts included (assignable() leaves them out where a list is shown) */
   let people = [];
   /** The department those people belong to. */
   let peopleDepartment = "";
@@ -360,6 +375,8 @@ export function weekEditor(options) {
     });
     problem.hidden = barProblem === "";
 
+    // Who the selected shifts can go to: deactivated accounts are not offered (#125).
+    const choices = assignable(people);
     const person = /** @type {HTMLSelectElement} */ (
       el(
         "select",
@@ -367,7 +384,7 @@ export function weekEditor(options) {
           className: "field__input batch-bar__person",
           attrs: { id: "batch-person", name: "batch-person" },
         },
-        people.map((p) => el("option", { text: p.display_name, attrs: { value: p.id } })),
+        choices.map((p) => el("option", { text: p.display_name, attrs: { value: p.id } })),
       )
     );
     const assign = el("button", {
@@ -375,11 +392,11 @@ export function weekEditor(options) {
       text: "Assign",
       attrs: { type: "button" },
     });
-    if (people.some((p) => p.id === barPerson)) person.value = barPerson;
+    if (choices.some((p) => p.id === barPerson)) person.value = barPerson;
     person.addEventListener("change", () => {
       barPerson = person.value;
     });
-    assign.toggleAttribute("disabled", people.length === 0);
+    assign.toggleAttribute("disabled", choices.length === 0);
     const open = el("button", {
       className: "button",
       text: "Make open",
@@ -550,7 +567,7 @@ export function weekEditor(options) {
       submitLabel: "Add shift",
       weekDays: days,
       multipleDays: true,
-      people,
+      people: assignable(people),
       timezone: zone,
       values: {
         // Today when it is in this week, else Monday.
@@ -652,7 +669,7 @@ export function weekEditor(options) {
       submitLabel: "Save changes",
       weekDays,
       multipleDays: false,
-      people: peopleFrom(people, [shift]),
+      people: assignable(peopleFrom(people, [shift]), shift.employee?.id ?? null),
       timezone: zone,
       values: before,
       save: async (values) => {
