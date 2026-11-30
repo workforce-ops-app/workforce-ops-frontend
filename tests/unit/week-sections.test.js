@@ -80,6 +80,13 @@ describe("unscheduledPeople and unscheduledSection", () => {
     expect(unscheduledPeople([CARA, ANA, BEN], shifts)).toEqual([BEN, CARA]);
   });
 
+  it("leaves out deactivated people but keeps invited ones (#125)", () => {
+    const gone = { ...CARA, status: "deactivated" };
+    const invited = { ...BEN, status: "invited" };
+
+    expect(unscheduledPeople([ANA, gone, invited], [])).toEqual([ANA, invited]);
+  });
+
   it("shows a name tag per person, as text, with the count", () => {
     const section = unscheduledSection(
       [ANA, { id: "u9", display_name: XSS }],
