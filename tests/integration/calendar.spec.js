@@ -277,6 +277,20 @@ test("hiding a person unselects their shifts, and the narrow layout counts every
   await page.route("**/api/departments*", (route) =>
     route.fulfill({ json: { items: DEPARTMENTS, next_cursor: null } }),
   );
+  // The departments where the person holds a role, with what they may do there: edit mode
+  // follows schedule.edit in the department shown (#108). Registered last, so it wins.
+  await page.route("**/api/departments/mine*", (route) =>
+    route.fulfill({
+      json: {
+        items: DEPARTMENTS.map((d) => ({
+          ...d,
+          timezone: null,
+          permissions: ["schedule.view", "schedule.edit"],
+        })),
+        next_cursor: null,
+      },
+    }),
+  );
   await page.route("**/api/shifts?*", (route) =>
     route.fulfill({
       json: {

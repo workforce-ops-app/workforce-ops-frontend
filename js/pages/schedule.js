@@ -138,14 +138,15 @@ function showStats(stats, shifts) {
 /**
  * Edit mode (js/components/week-editor.js), set up once the session has loaded; null
  * before that, and in the tests that call showWeek directly.
- * @type {{ update: (context: import("../components/week-editor.js").WeekContext | null) => void, unselect: (ids: Iterable<string>) => void } | null}
+ * unselect is optional only so the tests' stand-in editors (setEditor) need not have it.
+ * @type {{ update: (context: import("../components/week-editor.js").WeekContext | null) => void, unselect?: (ids: Iterable<string>) => void } | null}
  */
 let editor = null;
 
 /**
  * For the tests: put a stand-in editor in place, to see what each week tells it (for
  * example whether the person may edit in that department).
- * @param {{ update: (context: import("../components/week-editor.js").WeekContext | null) => void } | null} next
+ * @param {{ update: (context: import("../components/week-editor.js").WeekContext | null) => void, unselect?: (ids: Iterable<string>) => void } | null} next
  */
 export function setEditor(next) {
   editor = next;
@@ -316,7 +317,7 @@ export async function showWeek(search) {
           const shown = (id) => isShown(active, { id, name: names.get(id) ?? "" });
           showPeople(calendar, shown);
           if (stats) showStats(stats, shifts);
-          editor?.unselect(
+          editor?.unselect?.(
             shifts
               .filter((shift) => shift.employee && !shown(shift.employee.id))
               .map((shift) => shift.id),
