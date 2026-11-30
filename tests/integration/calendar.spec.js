@@ -260,6 +260,64 @@ test("a red line marks the time it is now in today's column", async ({ page }) =
   expect(refused).toEqual([]);
 });
 
+test("hiding a person unselects their shifts, and the narrow layout counts everyone", async ({
+  page,
+}) => {
+  // Review of #103. P1: a shift selected in edit mode stayed in the bar after its person
+  // was hidden, so Make open changed a shift that was off the screen. P2: on the narrow
+  // layout (no menu, every shift in the day cards) the tiles still counted the filter.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A scheduler, and a week far ahead, so every shift can still change.
+  const later = (/** @type {string} */ moment) => moment.replace("2026-10", "2099-10");
+  await page.route("**/api/sessions/current", (route) =>
+    route.fulfill({
+      json: { ...SESSION, permissions: [...SESSION.permissions, "schedule.edit"] },
+    }),
+  );
+  await page.route("**/api/departments*", (route) =>
+    route.fulfill({ json: { items: DEPARTMENTS, next_cursor: null } }),
+  );
+  await page.route("**/api/shifts?*", (route) =>
+    route.fulfill({
+      json: {
+        items: KITCHEN.map((s) => ({
+          ...s,
+          starts_at: later(s.starts_at),
+          ends_at: later(s.ends_at),
+        })),
+        next_cursor: null,
+      },
+    }),
+  );
+  await page.goto("/pages/schedule.html?week=2099-10-05&department=d1");
+
+  // Select Ben's Monday shift in the calendar.
+  await page.getByRole("button", { name: "Edit week" }).click();
+  const benBox = page.locator("#calendar input[data-pick='s2']");
+  await benBox.check();
+  const bar = page.locator("#batch-bar");
+  await expect(bar).toContainText("1 shift selected");
+
+  // Hide Ben: his shift leaves the selection, and the bar goes with it.
+  const menu = page.getByRole("region", { name: "People" });
+  await menu.getByRole("button", { name: /Ben Okafor/ }).click();
+  await expect(bar).toBeHidden();
+  await expect(page.locator("#stats .stats__filter")).toContainText("2 of 3 people");
+
+  // The narrow layout: the filter is set aside, so the tiles count all three shifts.
+  const shiftsTile = page
+    .locator("#stats .stat")
+    .filter({ has: page.locator(".stat__label", { hasText: /^Shifts$/ }) });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator("#stats .stats__filter")).toHaveCount(0);
+  await expect(shiftsTile.locator(".stat__value")).toHaveText("3");
+
+  // Wide again: the choice is still there, and applies again.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator("#stats .stats__filter")).toContainText("2 of 3 people");
+  await expect(shiftsTile.locator(".stat__value")).toHaveText("2");
+});
+
 test("the people menu hides a person's blocks and gives the others their width back", async ({
   page,
 }) => {
