@@ -11,7 +11,7 @@ Employees ask for days off and follow their requests; managers see the requests 
 | Screen | Page | Who sees it | Phone / desktop |
 |---|---|---|---|
 | **My time off**: my requests and their status; "Request time off" form (first and last day, optional reason; the first day is tomorrow or later) | `pages/time-off.html` | `time_off.request_self` (the Time off menu entry) | phone first |
-| **Waiting for my review**: requests I can decide, each with the affected shifts and other reviewers' decisions; approve, or deny with a comment | `pages/time-off-review.html` | people with `time_off.review` (the Review time off menu entry, with the waiting count) | both |
+| **Waiting for my review**: requests I can decide, each with the affected shifts and other reviewers' decisions; approve, or deny with a comment | `pages/time-off-review.html` | people with `time_off.review` (the **Review** tab of the Time off page; the waiting count is on the Time off menu entry) | both |
 | **Team requests**: requests of people in my scope, by status and date | tab on the review page, with `time_off.view` | managers, administrators, owners | desktop first |
 
 **Statuses shown to the employee:** Collecting coworkers' offers (asked with Offer Shift Swap / Coverage), Waiting for review, Moved up (managers disagreed), Approved, Declined, Declined: not reviewed in time, Cancelled.
@@ -47,12 +47,14 @@ Through `js/api/time-off.js`:
 
 ## Review time off (built)
 
-`pages/time-off-review.html`, `js/pages/time-off-review.js`. The words shared with My time off (status, days) are in `js/core/time-off-words.js`.
+`pages/time-off-review.html`, `js/pages/time-off-review.js`.
+
+**Tabs, not menu entries** (#127, suggested by Corbin in the review of #98): My time off and Review time off are two tabs of one **Time off** page, **My requests** (`time_off.request_self`) and **Review** (`time_off.review`), shown under the main menu (`.sub-nav`, `css/components/sub-nav.css`) like the Administration sub-menu. Each tab is still its own page with its own address, so links to either keep working. The main menu has a single **Time off** entry for anyone with either permission. Someone who may review but not ask for time off (only possible with a custom role) is sent from My requests straight to Review (`showTimeOff()`, with `location.replace`, so Back does not return to the empty tab). The words shared with My time off (status, days) are in `js/core/time-off-words.js`.
 
 - **Waiting for you:** each request the API says this person may decide now, loaded with its details: who asked and the days, the state ("Moved up to you: the managers who reviewed it disagreed. Your decision settles it." after an escalation), the reason, the shifts it affects (in their department's time zone), and the decisions so far ("Chris Nguyen approved: Fine by me."). Names come from the API (`employee_name`, `approver_name`, backend #172).
 - **Approve** and **Deny** open a small form with an optional comment the employee sees. Approving says first how many of the employee's shifts become open shifts if it settles the request. Afterwards the status line says what the request became (approved, declined, moved up, or still waiting for other reviewers), and the lists and the count load again.
 - **Team requests** (`time_off.view`): every request of the people in scope, filtered by status.
-- **Waiting count:** a red badge on the Review time off menu entry with the number waiting (`aria-label` "3 waiting"), loaded on every signed-in page by `showWaitingCount()` in `js/components/app-shell.js`, without holding the page up. Hidden at zero, without `time_off.review`, or if the request fails. On page load the count shares one request with the home screen; after a decision on the review page it asks the server again, so the badge drops with the list. This is how reviewers notice new requests in the core tier (no notifications).
+- **Waiting count:** a red badge on the Time off menu entry with the number waiting (`aria-label` "3 waiting"), loaded on every signed-in page by `showWaitingCount()` in `js/components/app-shell.js`, without holding the page up. Hidden at zero, without `time_off.review`, or if the request fails. On page load the count shares one request with the home screen; after a decision on the review page it asks the server again, so the badge drops with the list. This is how reviewers notice new requests in the core tier (no notifications).
 
 ## Swaps and coverage
 
