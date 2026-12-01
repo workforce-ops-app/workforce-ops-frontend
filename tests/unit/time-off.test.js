@@ -1,5 +1,6 @@
 // My time off: statuses in plain words, which requests can be cancelled, the day checks
 // before sending, the API calls, and the page itself (form limits, preview, the list).
+import { readdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadPage } from "./page-html.js";
 
@@ -79,6 +80,15 @@ describe("the rules", () => {
     );
     expect(statusText(request({ status: "denied" }))).toBe("Declined");
     expect(statusText(request({ status: "cancelled" }))).toBe("Cancelled");
+  });
+
+  it("tells the employee which manager decided and who is still to decide", () => {
+    const progress = {
+      decided: [{ approver_id: "chef", approver_name: "Ana Diaz", decision: "deny" }],
+      waiting_for: [{ id: "lead", display_name: "Felix Grant" }],
+    };
+    expect(statusText(request({ progress }))).toBe("Ana Diaz declined. Waiting for Felix Grant.");
+    expect(statusText(request({ progress: null }))).toBe("Waiting for review");
   });
 
   it("offers cancelling while it waits, and once approved only before the first day", () => {
@@ -379,5 +389,66 @@ describe("the page", () => {
     /** @type {HTMLFormElement} */ (document.getElementById("time-off-form")).requestSubmit();
     expect(document.getElementById("form-problem")?.textContent).toBe("Choose the first day.");
     expect(fetchMock.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("the Time off tabs (#127)", () => {
+  it("sends someone who may review but not ask straight to the Review tab", async () => {
+    permissions.denied.add("time_off.request_self");
+    loadPage("time-off.html");
+    const fetchMock = serve(() => ({ items: [] }));
+    const navigate = vi.fn();
+    await showTimeOff(navigate);
+    expect(navigate).toHaveBeenCalledWith("/pages/time-off-review.html");
+    expect(fetchMock).not.toHaveBeenCalled(); // nothing loaded for a page they leave
+  });
+
+  it("keeps someone who may ask for time off on My requests", async () => {
+    loadPage("time-off.html");
+    serve((url) =>
+      url.startsWith("/api/departments") ? { items: [], next_cursor: null } : { items: [] },
+    );
+    const navigate = vi.fn();
+    await showTimeOff(navigate);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("shows both pages as tabs, each by its permission, the current one marked", () => {
+    for (const [page, current] of [
+      ["time-off.html", "My requests"],
+      ["time-off-review.html", "Review"],
+    ]) {
+      loadPage(page);
+      const tabs = [...document.querySelectorAll('nav[aria-label="Time off"] a')].map(
+        (a) => /** @type {HTMLElement} */ (a),
+      );
+      expect(tabs.map((a) => [a.textContent?.trim(), a.dataset.permission])).toEqual([
+        ["My requests", "time_off.request_self"],
+        ["Review", "time_off.review"],
+      ]);
+      const marked = tabs.filter((a) => a.getAttribute("aria-current") === "page");
+      expect(marked.map((a) => a.textContent?.trim())).toEqual([current]);
+      // Time off is the current main menu entry on both.
+      const main = document.querySelector('nav[aria-label="Main"] [aria-current="page"]');
+      expect(main?.getAttribute("href")).toBe("/pages/time-off.html");
+    }
+  });
+
+  it("has one Time off entry in every page's main menu, with the waiting count", () => {
+    const pages = readdirSync("pages").filter((name) => name.endsWith(".html"));
+    let withMenu = 0;
+    for (const page of pages) {
+      loadPage(page);
+      const menu = document.querySelector('nav[aria-label="Main"]');
+      if (!menu) continue; // the signed-out pages have no menu
+      withMenu += 1;
+      expect(menu.querySelector('a[href="/pages/time-off-review.html"]'), page).toBeNull();
+      const entry = /** @type {HTMLElement} */ (
+        menu.querySelector('a[href="/pages/time-off.html"]')
+      );
+      expect(entry.dataset.permissionAny, page).toBe("time_off.request_self time_off.review");
+      expect(entry.querySelector("[data-waiting-count]"), page).not.toBeNull();
+    }
+    expect(withMenu).toBeGreaterThan(10);
   });
 });

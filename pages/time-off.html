@@ -7,11 +7,13 @@
     <link rel="icon" type="image/png" href="/images/logos/app-square.png" />
     <link rel="stylesheet" href="/css/base/base.css" />
     <link rel="stylesheet" href="/css/components/app-shell.css" />
+    <link rel="stylesheet" href="/css/components/sub-nav.css" />
     <link rel="stylesheet" href="/css/components/form.css" />
     <link rel="stylesheet" href="/css/components/reauth-dialog.css" />
     <!-- The "Are you sure?" popup's look. -->
     <link rel="stylesheet" href="/css/components/week-editor.css" />
     <link rel="stylesheet" href="/css/pages/time-off.css" />
+    <link rel="stylesheet" href="/css/components/offer-card.css" />
     <script type="module" src="/js/pages/time-off.js"></script>
   </head>
   <body>
@@ -36,25 +38,18 @@
           <span class="icon icon--calendar" aria-hidden="true"></span>
           My week
         </a>
+        <!-- Time off and its Review tab (#127): shown to people who ask for time off
+             or review it. The count is how many requests wait for this person's
+             review, filled in on every page load. -->
         <a
           class="tab-bar__link"
           href="/pages/time-off.html"
           aria-current="page"
-          data-permission="time_off.request_self"
+          data-permission-any="time_off.request_self time_off.review"
           hidden
         >
           <span class="icon icon--lounge" aria-hidden="true"></span>
           Time off
-        </a>
-        <a
-          class="tab-bar__link"
-          href="/pages/time-off-review.html"
-          data-permission="time_off.review"
-          hidden
-        >
-          <span class="icon icon--people" aria-hidden="true"></span>
-          Review time off
-          <!-- How many requests wait for this person; filled in on every page load. -->
           <span class="tab-bar__count" data-waiting-count hidden></span>
         </a>
         <a class="tab-bar__link" href="/pages/schedule.html" data-permission="schedule.view" hidden>
@@ -69,7 +64,7 @@
         <a
           class="tab-bar__link"
           href="/pages/admin-people.html"
-          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage security.view"
+          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage security.view time_off.review"
           hidden
         >
           <span class="icon icon--people" aria-hidden="true"></span>
@@ -80,6 +75,25 @@
     </div>
     <p id="page-loading" class="page-loading" role="status">Loading…</p>
     <main class="app-main time-off" hidden>
+      <!-- The Time off tabs (#127): separate pages shown as tabs, each by the permission
+           it needs, like the Administration sub-menu. The API checks every request. -->
+      <nav class="sub-nav" aria-label="Time off">
+        <a
+          class="sub-nav__link"
+          href="/pages/time-off.html"
+          aria-current="page"
+          data-permission="time_off.request_self"
+          hidden
+          >My requests</a
+        >
+        <a
+          class="sub-nav__link"
+          href="/pages/time-off-review.html"
+          data-permission="time_off.review"
+          hidden
+          >Review</a
+        >
+      </nav>
       <h1>Time off</h1>
       <!-- What just happened, or a problem (role="status": read out politely). -->
       <p id="status" class="status" role="status"></p>
@@ -113,6 +127,18 @@
               maxlength="500"
             ></textarea>
             <span class="field__hint">Your reviewers see it.</span>
+          </div>
+          <!-- Swaps and coverage (docs/features/coverage.md): coworkers in your department
+               may offer to cover or swap your shifts before it goes to your managers. -->
+          <div class="offer-check">
+            <input id="offer-coverage" type="checkbox" name="offer_coverage" />
+            <label for="offer-coverage">
+              Offer Shift Swap / Coverage
+              <span class="muted offer-check__hint"
+                >Coworkers who could work your shifts can offer to cover or swap them. It goes to
+                your managers when you send it, or by itself when offers close.</span
+              >
+            </label>
           </div>
           <p id="form-problem" class="form__message" role="alert" hidden></p>
           <button class="button button--primary" type="submit">Send request</button>

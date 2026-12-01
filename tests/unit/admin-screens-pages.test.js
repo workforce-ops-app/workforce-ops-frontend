@@ -137,6 +137,9 @@ describe("Departments and teams", () => {
         return [200, page([{ id: "t1", department_id: "d1", name: "Crew", archived: false }])];
       if (method === "GET" && path === "/api/users")
         return options.usersDown?.() ? ["lost"] : [200, page(people)];
+      // The department's settings (the send-up minimum, #112): none set, so these tests
+      // see only the teams.
+      if (method === "GET" && path === "/api/departments/d1/settings") return [200, page([])];
       // Membership changes: who, and whether they are in the team now.
       const removing = method === "DELETE" && path.startsWith("/api/teams/t1/members/");
       const adding = method === "POST" && path === "/api/teams/t1/members";
