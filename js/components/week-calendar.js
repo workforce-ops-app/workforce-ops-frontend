@@ -379,6 +379,14 @@ function blockLabel(shift, piece) {
 }
 
 /**
+ * Each block's piece of the day (its start and end in minutes), so showPeople can share the
+ * day out again among the blocks still shown. Kept here rather than read back from the
+ * block's styles, which hold percentages.
+ * @type {WeakMap<Element, DayPiece>}
+ */
+const blockPieces = new WeakMap();
+
+/**
  * One block: one piece of one shift, placed in its day column by its start, length, and
  * column. The block (an <li>) does the placing; inside it is the button with the name and
  * time, so edit mode can put a select box next to the button without moving anything.
@@ -446,6 +454,7 @@ function calendarBlock(shift, span, piece, place, opener) {
   );
   block.style.setProperty("--block-column", String(place.column));
   block.style.setProperty("--block-columns", String(place.columns));
+  blockPieces.set(block, piece);
   return { block, button };
 }
 
@@ -675,27 +684,93 @@ export function weekCalendar(keys, shifts, options = {}) {
 }
 
 /**
+ * Show only some people's shifts (the people menu, js/components/people-menu.js). The other
+ * blocks are hidden, not removed, so edit mode's select boxes and the open popups keep
+ * working; and each day's columns are shared out again among the blocks still shown, so a
+ * shift that only overlapped hidden ones takes the whole width again instead of leaving a
+ * gap. With everyone shown, the columns are exactly as weekCalendar placed them.
+ * @param {HTMLElement} calendar what weekCalendar returned
+ * @param {(personId: string) => boolean} shown whether a person's shifts are shown
+ */
+export function showPeople(calendar, shown) {
+  for (const day of calendar.querySelectorAll(".week-calendar__day")) {
+    /** @type {HTMLElement[]} */
+    const visible = [];
+    for (const block of day.querySelectorAll(".week-calendar__block")) {
+      if (!(block instanceof HTMLElement)) continue;
+      block.hidden = !shown(block.dataset.person ?? "");
+      if (!block.hidden) visible.push(block);
+    }
+    // The same order and rule as weekCalendar: by start, longer first at the same start.
+    const pieces = visible.map((block) => blockPieces.get(block) ?? { start: 0, end: 0 });
+    const order = visible
+      .map((_, index) => index)
+      .sort((a, b) => pieces[a].start - pieces[b].start || pieces[b].end - pieces[a].end);
+    const place = assignColumns(order.map((index) => pieces[index]));
+    order.forEach((index, position) => {
+      visible[index].style.setProperty("--block-column", String(place.columns[position]));
+      visible[index].style.setProperty("--block-columns", String(place.counts[position]));
+    });
+  }
+}
+
+/**
  * Scroll the calendar so it opens at the week's earliest shift (or 6 AM), the way Google
  * Calendar opens at the start of the working day instead of at midnight. Call it once the
  * calendar is on the page: before that it has no size to scroll. On a phone the calendar
- * is hidden (the day cards show instead), has no size, and this does nothing.
+ * is hidden (the day cards show instead), has no size, and this waits until it gets one.
  * @param {HTMLElement} calendar what weekCalendar returned
- * @param {number} [framesLeft] how many more frames to wait for the calendar to get a size
+ * @param {number} [framesLeft] where there is no ResizeObserver: how many more frames to
+ *   wait for the calendar to get a size
  */
 export function openAtFirstShift(calendar, framesLeft = 30) {
   const scroller = calendar.querySelector(".week-calendar__scroll");
   const day = calendar.querySelector(".week-calendar__day");
   if (!(scroller instanceof HTMLElement) || !(day instanceof HTMLElement)) return;
-  // Some browsers (WebKit) have not laid the new calendar out yet right after it is put on
-  // the page, so it has no height to scroll by, and scrolling would leave it at midnight.
-  // Then try again at the next frame, for up to about half a second (30 frames). A hidden
-  // calendar (on a phone) never gets a height, and simply stops trying.
-  if (!day.offsetHeight || !scroller.clientHeight) {
+  // Ready to scroll: laid out with a height, and taller inside than its window (its
+  // stylesheet has given it a fixed height and a scroll bar).
+  const sized = () =>
+    Boolean(
+      day.offsetHeight && scroller.clientHeight && scroller.scrollHeight > scroller.clientHeight,
+    );
+  // Right after the calendar is put on the page, some browsers (WebKit) have not laid it
+  // out yet, or not with its stylesheets: then it has no height, or it is as tall as the
+  // whole day with nothing to scroll, and scrolling would leave it at midnight. How long
+  // that takes depends on how busy the computer is, so there is no time limit: a
+  // ResizeObserver says when the calendar's size changes, and it scrolls once it is ready.
+  // It stops watching once the calendar is off the page (another week replaced it). A
+  // hidden calendar (on a phone) is watched until it is shown or replaced, so turning a
+  // tablet to landscape still opens it at the first shift.
+  if (!sized()) {
+    if (typeof ResizeObserver === "function") {
+      const watcher = new ResizeObserver(() => {
+        if (!calendar.isConnected) {
+          watcher.disconnect();
+        } else if (sized()) {
+          watcher.disconnect();
+          scrollToFirstShift(scroller, day);
+        }
+      });
+      watcher.observe(scroller);
+      watcher.observe(day);
+      return;
+    }
+    // Without one (an old browser, or the unit tests' jsdom): try again at the next frame,
+    // for up to about half a second (30 frames).
     if (framesLeft > 0 && calendar.isConnected) {
       requestAnimationFrame(() => openAtFirstShift(calendar, framesLeft - 1));
     }
     return;
   }
+  scrollToFirstShift(scroller, day);
+}
+
+/**
+ * Scroll a calendar that has its size to the hour it should open at.
+ * @param {HTMLElement} scroller the calendar's scrolling area
+ * @param {HTMLElement} day one day column (24 hours tall)
+ */
+function scrollToFirstShift(scroller, day) {
   const hour = Number(scroller.dataset.firstHour ?? DEFAULT_FIRST_HOUR);
   // One hour is a 24th of a day column. A little less than the full distance, so the
   // hour's label is not tucked under the pinned day headers.
