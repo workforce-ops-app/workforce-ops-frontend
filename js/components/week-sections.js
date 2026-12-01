@@ -85,14 +85,17 @@ export function openShiftsSection(shifts) {
 }
 
 /**
- * The department's people who have no shift in the week, by name.
- * @param {EmployeeRef[]} people everyone in the department
+ * The department's people who have no shift in the week, by name. Deactivated accounts
+ * are left out: they no longer work there and cannot be given a shift (#125). Invited
+ * people (no password yet) stay, since they can be.
+ * @param {(EmployeeRef & { status?: string })[]} people everyone in the department
  * @param {Shift[]} shifts the week's shifts
  * @returns {EmployeeRef[]}
  */
 export function unscheduledPeople(people, shifts) {
   const working = new Set(shifts.map((s) => s.employee?.id).filter(Boolean));
   return people
+    .filter((person) => person.status !== "deactivated")
     .filter((person) => !working.has(person.id))
     .sort((a, b) => a.display_name.localeCompare(b.display_name));
 }
