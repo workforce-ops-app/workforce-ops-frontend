@@ -8,7 +8,13 @@ import { loadPage } from "./page-html.js";
 
 // Replace the data sources, so each test decides what the "server" returns.
 vi.mock("../../js/api/shifts.js", () => ({ listShifts: vi.fn() }));
-vi.mock("../../js/api/time-off.js", () => ({ myRequests: vi.fn(), waitingForMe: vi.fn() }));
+vi.mock("../../js/api/time-off.js", () => ({
+  myRequests: vi.fn(),
+  waitingForMe: vi.fn(),
+  offerable: vi.fn(),
+  answerOffer: vi.fn(),
+  withdrawOffer: vi.fn(),
+}));
 vi.mock("../../js/api/announcements.js", () => ({ listAnnouncements: vi.fn() }));
 // The permissions and the home department come from the session.
 vi.mock("../../js/core/session.js", () => ({ currentSession: vi.fn(), can: vi.fn() }));
@@ -206,6 +212,18 @@ describe("showAttention", () => {
     await showAttention();
 
     expect(document.getElementById("attention")?.hidden).toBe(true);
+    expect(waitingRequests).not.toHaveBeenCalled();
+    expect(listShifts).not.toHaveBeenCalled();
+  });
+
+  it("shows someone who only posts announcements the link, with no tiles and no requests", async () => {
+    signedInWith(["announcement.create"]);
+
+    await showAttention();
+
+    expect(document.getElementById("attention")?.hidden).toBe(false);
+    expect(document.getElementById("attention-tiles")?.hidden).toBe(true);
+    expect(document.getElementById("attention-status")?.textContent).toBe("");
     expect(waitingRequests).not.toHaveBeenCalled();
     expect(listShifts).not.toHaveBeenCalled();
   });

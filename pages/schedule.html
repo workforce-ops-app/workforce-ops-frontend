@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/css/components/stat-tile.css" />
     <link rel="stylesheet" href="/css/components/person-colour.css" />
     <link rel="stylesheet" href="/css/components/week-calendar.css" />
+    <link rel="stylesheet" href="/css/components/people-menu.css" />
     <link rel="stylesheet" href="/css/components/week-sections.css" />
     <link rel="stylesheet" href="/css/components/week-nav.css" />
     <link rel="stylesheet" href="/css/components/week-editor.css" />
@@ -46,24 +47,17 @@
           <span class="icon icon--calendar" aria-hidden="true"></span>
           My week
         </a>
+        <!-- Time off and its Review tab (#127): shown to people who ask for time off
+             or review it. The count is how many requests wait for this person's
+             review, filled in on every page load. -->
         <a
           class="tab-bar__link"
           href="/pages/time-off.html"
-          data-permission="time_off.request_self"
+          data-permission-any="time_off.request_self time_off.review"
           hidden
         >
           <span class="icon icon--lounge" aria-hidden="true"></span>
           Time off
-        </a>
-        <a
-          class="tab-bar__link"
-          href="/pages/time-off-review.html"
-          data-permission="time_off.review"
-          hidden
-        >
-          <span class="icon icon--people" aria-hidden="true"></span>
-          Review time off
-          <!-- How many requests wait for this person; filled in on every page load. -->
           <span class="tab-bar__count" data-waiting-count hidden></span>
         </a>
         <a
@@ -84,7 +78,7 @@
         <a
           class="tab-bar__link"
           href="/pages/admin-people.html"
-          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage"
+          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage security.view time_off.review"
           hidden
         >
           <span class="icon icon--people" aria-hidden="true"></span>
@@ -144,7 +138,12 @@
         <!-- The same week twice: a calendar for laptops, a card per day for phones. The
              stylesheet shows only one of them; the hidden one is skipped by screen readers
              too. -->
-        <div id="calendar" class="week-calendar-card"></div>
+        <div class="schedule-board">
+          <!-- Laptops: the people menu (js/components/people-menu.js) on the left of the
+               calendar, to show or hide people's shifts and search by name. -->
+          <div id="people-menu" class="people-menu-slot"></div>
+          <div id="calendar" class="week-calendar-card"></div>
+        </div>
         <div id="days" class="days days--week"></div>
         <!-- Under the week: open shifts (laptops only; phones see them in the day cards)
              and the people without a shift this week. -->
