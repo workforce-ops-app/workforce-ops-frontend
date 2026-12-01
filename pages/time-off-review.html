@@ -7,6 +7,7 @@
     <link rel="icon" type="image/png" href="/images/logos/app-square.png" />
     <link rel="stylesheet" href="/css/base/base.css" />
     <link rel="stylesheet" href="/css/components/app-shell.css" />
+    <link rel="stylesheet" href="/css/components/sub-nav.css" />
     <link rel="stylesheet" href="/css/components/form.css" />
     <link rel="stylesheet" href="/css/components/reauth-dialog.css" />
     <!-- The "Are you sure?" popup's look. -->
@@ -36,25 +37,18 @@
           <span class="icon icon--calendar" aria-hidden="true"></span>
           My week
         </a>
+        <!-- Time off and its Review tab (#127): shown to people who ask for time off
+             or review it. The count is how many requests wait for this person's
+             review, filled in on every page load. -->
         <a
           class="tab-bar__link"
           href="/pages/time-off.html"
-          data-permission="time_off.request_self"
+          aria-current="page"
+          data-permission-any="time_off.request_self time_off.review"
           hidden
         >
           <span class="icon icon--lounge" aria-hidden="true"></span>
           Time off
-        </a>
-        <a
-          class="tab-bar__link"
-          href="/pages/time-off-review.html"
-          aria-current="page"
-          data-permission="time_off.review"
-          hidden
-        >
-          <span class="icon icon--clock" aria-hidden="true"></span>
-          Review time off
-          <!-- How many requests wait for this person; filled in on every page load. -->
           <span class="tab-bar__count" data-waiting-count hidden></span>
         </a>
         <a class="tab-bar__link" href="/pages/schedule.html" data-permission="schedule.view" hidden>
@@ -69,7 +63,7 @@
         <a
           class="tab-bar__link"
           href="/pages/admin-people.html"
-          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage security.view"
+          data-permission-any="user.manage org.manage role.manage role.assign reporting_line.manage security.view time_off.review"
           hidden
         >
           <span class="icon icon--people" aria-hidden="true"></span>
@@ -80,6 +74,25 @@
     </div>
     <p id="page-loading" class="page-loading" role="status">Loading…</p>
     <main class="app-main time-off" hidden>
+      <!-- The Time off tabs (#127): separate pages shown as tabs, each by the permission
+           it needs, like the Administration sub-menu. The API checks every request. -->
+      <nav class="sub-nav" aria-label="Time off">
+        <a
+          class="sub-nav__link"
+          href="/pages/time-off.html"
+          data-permission="time_off.request_self"
+          hidden
+          >My requests</a
+        >
+        <a
+          class="sub-nav__link"
+          href="/pages/time-off-review.html"
+          aria-current="page"
+          data-permission="time_off.review"
+          hidden
+          >Review</a
+        >
+      </nav>
       <h1>Review time off</h1>
       <!-- What just happened, or a problem (role="status": read out politely). -->
       <p id="status" class="status" role="status"></p>
