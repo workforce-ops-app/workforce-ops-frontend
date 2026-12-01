@@ -15,21 +15,35 @@
 // session names none, it shows the first department of the company. When the company has
 // more than one department, a picker in the heading switches between them
 // (js/components/department-picker.js).
+//
+// Beside the calendar, the people menu (js/components/people-menu.js, #83) shows or hides
+// people's shifts and searches by name. Its choices stay while the page is open, also
+// across weeks and departments (by employee ID), and are not saved between visits.
 
 import { ApiError, NetworkError } from "../api/client.js";
-import { listDepartmentPeople, listDepartments, listShifts } from "../api/shifts.js";
+import { listDepartmentPeople, listShifts, myDepartments } from "../api/shifts.js";
 import { startSignedInPage } from "../components/app-shell.js";
 import { dayCard, groupByDay } from "../components/day-list.js";
 import { followDepartmentPicker, showDepartmentPicker } from "../components/department-picker.js";
-import { statTile } from "../components/stat-tile.js";
+import { isShown, noFilters, peopleMenu, peopleOf } from "../components/people-menu.js";
 import { weekEditor } from "../components/week-editor.js";
-import { followNow, openAtFirstShift, weekCalendar } from "../components/week-calendar.js";
+import { weekStats } from "../components/week-stats.js";
+import {
+  followNow,
+  openAtFirstShift,
+  showPeople,
+  weekCalendar,
+} from "../components/week-calendar.js";
 import { followWeekLinks } from "../components/week-nav.js";
 import { openShiftsSection, unscheduledSection } from "../components/week-sections.js";
 import { el, setText } from "../core/dom.js";
-import { can, currentSession } from "../core/session.js";
-import { addDays, formatWeekRange, hoursBetween, roundHours } from "../core/time.js";
+import { currentSession } from "../core/session.js";
+import { addDays, formatWeekRange } from "../core/time.js";
 import { requestedMonday, today, weekLink } from "../core/week.js";
+
+// The tiles' numbers live in components/week-stats.js (the home screen shows some of them
+// too); exported here as well, so the page's tests keep their import.
+export { weekStats };
 
 /** The heading when the department's name is not known (e.g. an ID from an old link). */
 const DEFAULT_TITLE = "Department week";
@@ -65,35 +79,77 @@ function showUnavailable(status, params, monday) {
 }
 
 /**
+ * What the people menu has chosen (who is switched off, and the search). One for the
+ * page, so it stays when another week or department loads. Exported for the tests.
+ */
+export const filters = noFilters();
+
+/**
+ * The layout with the calendar and the people menu, the same width as in
+ * css/pages/schedule.css. Narrower, the day cards show every shift and the menu is not on
+ * the page, so the filters are set aside there (filtering on phones is a later slice):
+ * the tiles count everyone, and nothing is hidden from edit mode. The choices are kept
+ * for when the window is wide again (review of #103).
+ */
+const WIDE_LAYOUT = "(width >= 64rem)";
+
+/** The filters that apply now: the menu's on the wide layout, none on the narrow one.
+ * Without matchMedia (the unit tests) the page counts as wide. */
+function activeFilters() {
+  return (window.matchMedia?.(WIDE_LAYOUT).matches ?? true) ? filters : noFilters();
+}
+
+/**
+ * Apply the filters to the week on screen again: set by showWeek once a week is shown,
+ * null while none is. Called when the layout changes between narrow and wide.
+ * @type {(() => void) | null}
+ */
+let refilter = null;
+
+/**
+ * The tiles at the top, for the shifts the people menu shows: open shifts always count
+ * (they belong to nobody), assigned ones only if their person is shown. While some people
+ * are hidden, a line under the tiles says so, so the numbers are never mistaken for the
+ * whole week's.
+ * @param {HTMLElement} stats
+ * @param {import("../api/shifts.js").Shift[]} shifts the week's shifts
+ */
+function showStats(stats, shifts) {
+  const active = activeFilters();
+  const people = peopleOf(shifts);
+  const shownPeople = people.filter((person) => isShown(active, person));
+  const visible = shifts.filter(
+    (shift) =>
+      !shift.employee ||
+      isShown(active, { id: shift.employee.id, name: shift.employee.display_name }),
+  );
+  const note =
+    shownPeople.length < people.length
+      ? [
+          el("p", {
+            className: "stats__filter",
+            text: `Filter on: these numbers count ${shownPeople.length} of ${people.length} people, and every open shift.`,
+          }),
+        ]
+      : [];
+  stats.replaceChildren(...weekStats(visible), ...note);
+}
+
+/**
  * Edit mode (js/components/week-editor.js), set up once the session has loaded; null
  * before that, and in the tests that call showWeek directly.
- * @type {{ update: (context: import("../components/week-editor.js").WeekContext | null) => void } | null}
+ * unselect is optional only so the tests' stand-in editors (setEditor) need not have it.
+ * @type {{ update: (context: import("../components/week-editor.js").WeekContext | null) => void, unselect?: (ids: Iterable<string>) => void } | null}
  */
 let editor = null;
 
 /**
- * The week's numbers for the tiles: shifts, open shifts, open hours, and people working.
- *
- * Open hours are the hours nobody is assigned to yet: what a manager still has to cover
- * (#51). A total of all scheduled hours was shown here before, but without a labor budget
- * to compare it with it did not help decide anything, and it left the open shifts out.
- * (The calendar draws each shift's length; it does not add up each person's hours.)
- * @param {import("../api/shifts.js").Shift[]} shifts the week's shifts (no cancelled ones)
- * @returns {HTMLElement[]}
+ * For the tests: put a stand-in editor in place, to see what each week tells it (for
+ * example whether the person may edit in that department).
+ * @param {{ update: (context: import("../components/week-editor.js").WeekContext | null) => void, unselect?: (ids: Iterable<string>) => void } | null} next
  */
-export function weekStats(shifts) {
-  const open = shifts.filter((s) => !s.employee);
-  const assigned = shifts.filter((s) => s.employee);
-  // hoursBetween measures the real time between the UTC moments, so an overnight shift
-  // counts its full length, and so does a night when the clocks change.
-  const openHours = open.reduce((sum, s) => sum + hoursBetween(s.starts_at, s.ends_at), 0);
-  const people = new Set(assigned.map((s) => s.employee?.id)).size;
-  return [
-    statTile("Shifts", shifts.length),
-    statTile("Open shifts", open.length, { attention: open.length > 0 }),
-    statTile("Open hours", roundHours(openHours), { attention: openHours > 0 }),
-    statTile("People working", people),
-  ];
+export function setEditor(next) {
+  editor = next;
 }
 
 /**
@@ -104,10 +160,12 @@ export function weekStats(shifts) {
  * - 404: the people endpoint does not exist yet (backend #54, after the midterm).
  * Any other failure is a real problem and is thrown on, like a failed shifts request.
  * @param {string} departmentId
+ * @param {string[]} permissions what the person may do in this department
  * @returns {Promise<import("../api/shifts.js").EmployeeRef[] | null>}
  */
-async function peopleOrNull(departmentId) {
-  if (!can("user.view")) return null;
+async function peopleOrNull(departmentId, permissions) {
+  // Only where they may see people: user.view in this department, not just somewhere.
+  if (!permissions.includes("user.view")) return null;
   try {
     return await listDepartmentPeople(departmentId);
   } catch (error) {
@@ -137,6 +195,7 @@ export async function showWeek(search) {
   const calendarCard = document.getElementById("calendar");
   const picker = document.getElementById("department-picker");
   const sections = document.getElementById("sections");
+  const menuSlot = document.getElementById("people-menu");
 
   // Everything that reads the address or the server is inside try, so a bad address or a
   // failed request shows a message instead of leaving the page on "Loading".
@@ -144,6 +203,7 @@ export async function showWeek(search) {
     // While a week loads, edit mode has no week to change: its buttons wait (and stay off
     // if this week cannot be shown).
     editor?.update(null);
+    refilter = null;
 
     // Which week, from the address (an impossible ?week= falls back to the current week),
     // and the links to other weeks (they keep the department).
@@ -162,14 +222,17 @@ export async function showWeek(search) {
     }
     next.setAttribute("href", weekLink(monday, 1, params));
 
-    // Which department: the one in the address, else the person's own (from the session
-    // the page already loaded, so no second "who am I?" request), else the first one.
-    // The address is only a choice of what to look at: the API still filters every shift
-    // to what the person may see (another company's department simply has none).
-    const departments = await listDepartments();
+    // Which department: the one in the address, else the person's own home (when it is
+    // one of theirs), else the first of theirs. Only the departments where the person
+    // holds a role are offered (found in review): a Kitchen manager no longer sees Front
+    // of House in the picker. The address is only a choice of what to look at: a
+    // department not in the list gets the "not available" message below, and the API
+    // still filters every shift to what the person may see.
+    const departments = await myDepartments();
+    const home = currentSession()?.user.department_id;
     const departmentId =
       params.get("department") ??
-      currentSession()?.user.department_id ??
+      departments.find((d) => d.id === home)?.id ??
       departments[0]?.id ??
       null;
 
@@ -189,6 +252,7 @@ export async function showWeek(search) {
       setText(status, "No departments yet.");
       week.replaceChildren();
       calendarCard?.replaceChildren();
+      menuSlot?.replaceChildren();
       sections?.replaceChildren();
       if (stats) stats.hidden = true;
       return;
@@ -209,6 +273,7 @@ export async function showWeek(search) {
       showUnavailable(status, params, monday);
       week.replaceChildren();
       calendarCard?.replaceChildren();
+      menuSlot?.replaceChildren();
       sections?.replaceChildren();
       if (stats) stats.hidden = true;
       return;
@@ -219,7 +284,7 @@ export async function showWeek(search) {
     // so they run at the same time.
     const [shifts, people] = await Promise.all([
       listShifts({ from: monday, to: addDays(monday, 6), departmentId }),
-      sections ? peopleOrNull(departmentId) : null,
+      sections ? peopleOrNull(departmentId, department.permissions) : null,
     ]);
 
     // A card for all seven days, even empty ones, with who works each shift.
@@ -238,6 +303,31 @@ export async function showWeek(search) {
     // share it), else the company's, else the viewer's own.
     if (calendarCard) {
       const calendar = weekCalendar(keys, shifts, { today: todayKey });
+
+      // The people menu on its left. Each change shows the chosen people's blocks, counts
+      // the tiles again, and unselects in edit mode the shifts it hid, so Make open or
+      // Cancel never changes a shift that is off the screen (review of #103). The choices
+      // from earlier weeks apply straight away. It is put on the page first, so the
+      // calendar arrives in its final place, next to it.
+      if (menuSlot) {
+        const names = new Map(peopleOf(shifts).map((person) => [person.id, person.name]));
+        const apply = () => {
+          const active = activeFilters();
+          /** @param {string} id */
+          const shown = (id) => isShown(active, { id, name: names.get(id) ?? "" });
+          showPeople(calendar, shown);
+          if (stats) showStats(stats, shifts);
+          editor?.unselect?.(
+            shifts
+              .filter((shift) => shift.employee && !shown(shift.employee.id))
+              .map((shift) => shift.id),
+          );
+        };
+        menuSlot.replaceChildren(peopleMenu(peopleOf(shifts), filters, apply));
+        apply();
+        refilter = apply;
+      }
+
       calendarCard.replaceChildren(calendar);
       openAtFirstShift(calendar);
       const zone =
@@ -256,19 +346,31 @@ export async function showWeek(search) {
 
     // The week's numbers at the top.
     if (stats) {
-      stats.replaceChildren(...weekStats(shifts));
+      showStats(stats, shifts);
       stats.hidden = false;
     }
 
     // Edit mode works on exactly this week and department.
-    editor?.update({ departmentId, monday, days: keys, shifts, people, today: todayKey });
+    // The tools follow what the person may do in THIS department: a manager of another
+    // department, or an employee here, gets no edit buttons (the API refuses anyway).
+    editor?.update({
+      departmentId,
+      monday,
+      days: keys,
+      shifts,
+      people,
+      today: todayKey,
+      canEdit: department.permissions.includes("schedule.edit"),
+    });
   } catch (error) {
     // The two failures a page expects get a plain-language message. Whatever week is still
     // on screen (the one before, when moving between weeks) is not this week's, so the
     // tiles, the calendar, the day cards, and the sections all go.
     if (stats) stats.hidden = true;
+    refilter = null;
     week.replaceChildren();
     calendarCard?.replaceChildren();
+    menuSlot?.replaceChildren();
     sections?.replaceChildren();
     if (error instanceof ApiError || error instanceof NetworkError) {
       const message = error instanceof ApiError ? error.title : "the server could not be reached";
@@ -292,5 +394,8 @@ startSignedInPage(() => {
   // After a saved change, edit mode loads the week again through the same queue as the
   // week links, so a reload and a week change never race each other.
   editor = weekEditor({ reload: () => load(window.location.search) });
+  // Between the narrow and the wide layout the filters are set aside or apply again, so
+  // the tiles and the selection follow the layout on screen.
+  window.matchMedia?.(WIDE_LAYOUT).addEventListener("change", () => refilter?.());
   return showWeek(window.location.search);
 });
