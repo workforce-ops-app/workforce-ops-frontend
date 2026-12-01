@@ -12,6 +12,47 @@
 import { ApiError, NetworkError } from "../api/client.js";
 import { el, setText } from "../core/dom.js";
 
+// --- Which input the person used last (#122) -----------------------------------------
+//
+// keepFocus() may move focus to the page heading. Browsers draw the focus ring
+// (:focus-visible in css/base/base.css) on a script's focus when the mouse has not been
+// used yet, so the heading lit up as soon as a page opened. The ring is meant for keyboard
+// users, so the heading gets it only when the keyboard was used last; otherwise it is
+// marked data-quiet-focus (no ring) until a key is pressed or focus leaves it.
+
+/** Keys that alone are not navigation (held for a shortcut, a screenshot). */
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta"]);
+/** "keyboard" once a key was pressed, "pointer" once the mouse or a finger was used. */
+let lastInput = "none";
+
+// Capture phase: these run first, even when a page's own handler stops the event.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (MODIFIERS.has(event.key)) return;
+    lastInput = "keyboard";
+    // The person began using the keyboard on a quiet heading: show its ring now.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) delete active.dataset.quietFocus;
+  },
+  true,
+);
+document.addEventListener(
+  "pointerdown",
+  () => {
+    lastInput = "pointer";
+  },
+  true,
+);
+// Once focus leaves a quiet heading, it is an ordinary heading again.
+document.addEventListener(
+  "focusout",
+  (event) => {
+    if (event.target instanceof HTMLElement) delete event.target.dataset.quietFocus;
+  },
+  true,
+);
+
 /**
  * Say something in the page's status line.
  * @param {string} message
@@ -109,10 +150,12 @@ export function keepFocus(draw) {
     return;
   }
   // Otherwise the page's heading; tabIndex -1 lets a script focus it without adding a tab
-  // stop.
+  // stop. Without a ring unless the keyboard was used last (#122, see the top of this file).
   const heading = document.querySelector("main h1");
   if (heading instanceof HTMLElement) {
     heading.tabIndex = -1;
+    if (lastInput === "keyboard") delete heading.dataset.quietFocus;
+    else heading.dataset.quietFocus = "";
     heading.focus();
   }
 }

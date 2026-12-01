@@ -564,4 +564,46 @@ describe("what the admin pages share", () => {
     keepFocus(() => {});
     expect(document.activeElement).toBe(search);
   });
+
+  // #122: the heading's focus ring only for keyboard users.
+  describe("the heading's focus ring", () => {
+    /** A page whose only keyed button is removed, so keepFocus() falls back to the heading. */
+    function headingAfterRedraw() {
+      const main = document.createElement("main");
+      const heading = Object.assign(document.createElement("h1"), { textContent: "Teams" });
+      const gone = document.createElement("button");
+      gone.dataset.key = "archive:t1";
+      main.append(heading, gone);
+      document.body.replaceChildren(main);
+      gone.focus();
+      keepFocus(() => gone.remove());
+      expect(document.activeElement).toBe(heading);
+      return heading;
+    }
+    /** @param {string} key */
+    const press = (key) =>
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+
+    it("is quiet when the mouse was used last, until a key is pressed", () => {
+      document.dispatchEvent(new Event("pointerdown"));
+      const heading = headingAfterRedraw();
+      expect(heading.dataset.quietFocus).toBe("");
+      press("Shift"); // a modifier alone is not navigation
+      expect(heading.dataset.quietFocus).toBe("");
+      press("Tab");
+      expect(heading.dataset.quietFocus).toBeUndefined();
+    });
+
+    it("is shown when the keyboard was used last", () => {
+      press("Enter");
+      expect(headingAfterRedraw().dataset.quietFocus).toBeUndefined();
+    });
+
+    it("is quiet only while the heading has focus", () => {
+      document.dispatchEvent(new Event("pointerdown"));
+      const heading = headingAfterRedraw();
+      heading.blur();
+      expect(heading.dataset.quietFocus).toBeUndefined();
+    });
+  });
 });
