@@ -16,12 +16,16 @@ import { api } from "./client.js";
  *   offers_close_at?: string | null, sent_up_at?: string | null,
  *   progress?: Progress | null,
  * }} TimeOff
+ * Moments (starts_at, ends_at, created_at, decided_at, ...) are UTC with their Z, as in the
+ * schedule API (workforce-ops-backend #219), so new Date() reads them the same in any zone.
  *   collecting: asked with "Offer Shift Swap / Coverage" and still with the coworkers
  *   (docs/features/coverage.md); offers_close_at is when it goes up by itself.
  * @typedef {{ approver_id: string, approver_name: string, decision: "approve" | "deny" }} Step
  * @typedef {{ decided: Step[], waiting_for: { id: string, display_name: string }[] }} Progress
  *   While a request is open: who decided so far and who still has to (null once settled).
- * @typedef {{ id: string, department_id: string, starts_at: string, ends_at: string }} AffectedShift
+ * @typedef {{ id: string, department_id: string, starts_at: string, ends_at: string, timezone: string }} AffectedShift
+ *   timezone: the shift's own zone, the one the schedule shows it in (workforce-ops-backend
+ *   #232), so the employee, the coworkers, and the reviewers all see the same times.
  * @typedef {{ approver_id: string, approver_name: string, decision: "approve" | "deny", decided_at: string,
  *   comment: string | null }} Decision
  * @typedef {{
@@ -32,8 +36,12 @@ import { api } from "./client.js";
  *   A coworker's answer about one shift. A coworker only ever gets their own; the employee
  *   and the managers get everyone's (the API decides, threat I10).
  * @typedef {TimeOff & { affected_shifts: AffectedShift[], decisions: Decision[], offers?: Offer[] }} TimeOffDetail
- * @typedef {{ request: Omit<TimeOff, "reason">, shifts: AffectedShift[], answers: Offer[] }} Offerable
+ * @typedef {{ request: Omit<TimeOff, "reason">, shifts: AffectedShift[], answers: Offer[],
+ *   days_start: string, days_end: string }} Offerable
  *   A coworker's card: a request still collecting, the shifts they could take, their answers.
+ *   days_start and days_end: where the requested days begin and end in the employee's
+ *   workplace zone (UTC moments, workforce-ops-backend #232), the span a swap shift must
+ *   stay out of. The coworker never learns the employee's zone itself.
  *   The request has no reason: coworkers never see why someone asked for time off (it may
  *   be medical or personal; threat I10), and the API leaves the field out for them.
  */

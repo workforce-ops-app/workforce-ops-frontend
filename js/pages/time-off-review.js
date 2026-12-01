@@ -45,7 +45,9 @@ import {
  */
 export function shiftLine(shift, departments, fallbackZone) {
   const department = departments.get(shift.department_id);
-  const zone = department?.zone ?? fallbackZone;
+  // The shift's own zone first (review of #113), so the reviewer, the employee, and the
+  // coworkers all read the same times; then its department's, then the company's.
+  const zone = shift.timezone || department?.zone || fallbackZone;
   const day = dayKey(new Date(shift.starts_at), zone);
   return `${dayRange(day, day)}, ${formatTimeRange(shift.starts_at, shift.ends_at, zone)}, ${department?.name ?? "another department"}`;
 }
@@ -279,7 +281,8 @@ async function decide(request, decision, shiftCount) {
     `${decision === "approve" ? "Approved" : "Denied"}: ${request.employee_name}, ${days}. ${statusAfter(done)}`,
   );
   await drawWaiting();
-  await showWaitingCount();
+  // fresh: the list cached at page load still counts the request just decided.
+  await showWaitingCount({ fresh: true });
   if (can("time_off.view")) await drawTeam(currentFilter());
 }
 
