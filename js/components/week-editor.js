@@ -4,7 +4,8 @@
 //
 // How it fits on the page:
 // - An "Edit week" button in the page heading switches edit mode on and off. It exists
-//   only for people whose session includes schedule.edit.
+//   only for people whose session includes schedule.edit, and it is off while no week is
+//   loaded (there is nothing to edit yet).
 // - In edit mode, "Add shift" opens the shift form (js/components/shift-form.js), and each
 //   shift that can still change gets a select box next to it. Selecting shifts shows a bar
 //   at the bottom with what to do with all of them: assign to one person, make open, or
@@ -202,6 +203,8 @@ export function weekEditor(options) {
 
   tools.replaceChildren(toggle, add, message);
   tools.hidden = false;
+  // No week has loaded yet, so there is nothing to edit: the button starts off.
+  syncToggle();
 
   toggle.addEventListener("click", () => {
     editing = !editing;
@@ -218,6 +221,8 @@ export function weekEditor(options) {
     } else {
       undecorate();
     }
+    // Leaving edit mode while no week is loaded: the button goes off until one is.
+    syncToggle();
     renderBar();
   });
 
@@ -225,6 +230,19 @@ export function weekEditor(options) {
 
   // The details popup gets edit buttons while edit mode is on.
   setShiftActions((shift) => (editing && context ? shiftActions(shift) : []));
+
+  /**
+   * Switch the Edit week button on or off (workforce-ops-app/workforce-ops-frontend#130).
+   * Edit mode needs a week to work on, so the button is off while no week is loaded (the
+   * page is loading one, or it failed to load). Only switching edit mode ON waits for a
+   * week: someone already editing keeps the button, so they can still press "Done
+   * editing" while the week loads again after a saved change. The server checks every
+   * change anyway; this only keeps the page from showing edit mode with nothing to edit.
+   */
+  function syncToggle() {
+    // Off only when edit mode is off AND there is no week to edit.
+    toggle.toggleAttribute("disabled", !editing && context === null);
+  }
 
   /** @param {string} text */
   function announce(text) {
@@ -245,6 +263,8 @@ export function weekEditor(options) {
     selected.clear();
     barProblem = "";
     add.toggleAttribute("disabled", context === null);
+    // The Edit week button follows the same rule (see syncToggle).
+    syncToggle();
     if (context) {
       // Keep the people found earlier while staying in the same department; start over in
       // another one, so a person list never mixes departments.
