@@ -1,0 +1,29 @@
+/* A row of tabs under the main menu for pages that belong together, each tab its own
+   page (pages/time-off.html and pages/time-off-review.html, #127). Looks like the
+   Administration sub-menu (.admin-nav in css/pages/admin.css). It wraps on phones
+   instead of scrolling sideways. */
+.sub-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: var(--space);
+}
+
+/* A tab: muted until hovered or current. */
+.sub-nav__link {
+  padding: 0.5rem 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-muted);
+  text-decoration: none;
+}
+
+.sub-nav__link:hover {
+  color: var(--color-text);
+}
+
+/* The page you are on: underlined and bold, so it does not rely on colour alone. */
+.sub-nav__link[aria-current="page"] {
+  border-bottom-color: currentcolor;
+  color: var(--color-text);
+  font-weight: 700;
+}

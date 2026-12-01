@@ -8,6 +8,7 @@
 // visitor never sees it, not even for a moment.
 
 import { ApiError, NetworkError } from "../api/client.js";
+import { waitingForMe } from "../api/time-off.js";
 import { companyLogoPath } from "../core/company-logos.js";
 import { el, setText } from "../core/dom.js";
 import { can, loadSession, signOut } from "../core/session.js";
@@ -24,6 +25,14 @@ export function applyPermissions(root = document) {
   for (const element of root.querySelectorAll("[data-permission]")) {
     if (element instanceof HTMLElement) {
       element.hidden = !can(element.dataset.permission ?? "");
+    }
+  }
+  // data-permission-any="a b c": shown with any one of them (the Administration entry,
+  // docs/features/administration.md).
+  for (const element of root.querySelectorAll("[data-permission-any]")) {
+    if (element instanceof HTMLElement) {
+      const codes = (element.dataset.permissionAny ?? "").split(/\s+/).filter(Boolean);
+      element.hidden = !codes.some((code) => can(code));
     }
   }
 }
@@ -130,6 +139,59 @@ export function reloadIfRestored(event, reload = () => window.location.reload())
   if (event.persisted) reload();
 }
 
+/** @type {Promise<import("../api/time-off.js").TimeOff[]> | null} */
+let waiting = null;
+
+/**
+ * The time-off requests waiting for the person's review, asked for once per page load:
+ * the menu's count and the home screen both need them, so they share one request. A
+ * failed request is forgotten, so a later call can try again.
+ * @returns {Promise<import("../api/time-off.js").TimeOff[]>}
+ */
+export function waitingRequests() {
+  if (!waiting) {
+    waiting = waitingForMe().catch((error) => {
+      waiting = null;
+      throw error;
+    });
+  }
+  return waiting;
+}
+
+/**
+ * Ask again on the next call: after a change to the waiting requests (a review decision),
+ * and in the tests, where each test stands for a new page load.
+ */
+export function forgetWaitingRequests() {
+  waiting = null;
+}
+
+/**
+ * The number of time-off requests waiting for the person's review, on the "Review time
+ * off" menu entry (docs/features/time-off.md). There are no notifications in the core
+ * tier, so the count is how reviewers notice new requests; it is loaded again on every
+ * page load. Only for people with time_off.review, and only where the page has the spot
+ * (data-waiting-count). A failure just leaves the count out.
+ *
+ * On page load the count shares its request with the home screen (waitingRequests). After
+ * a decision the shared list is out of date, so the review page passes fresh: true to ask
+ * the server again (review of #98: the badge kept the count from page load).
+ * @param {{ fresh?: boolean }} [options]
+ */
+export async function showWaitingCount({ fresh = false } = {}) {
+  const spot = document.querySelector("[data-waiting-count]");
+  if (!(spot instanceof HTMLElement) || !can("time_off.review")) return;
+  if (fresh) forgetWaitingRequests();
+  try {
+    const count = (await waitingRequests()).length;
+    spot.textContent = count >= 200 ? "200+" : String(count);
+    spot.setAttribute("aria-label", `${spot.textContent} waiting`);
+    spot.hidden = count === 0;
+  } catch {
+    spot.hidden = true;
+  }
+}
+
 /**
  * Load the session, fill in the frame, then show the page.
  *
@@ -167,6 +229,8 @@ export async function startSignedInPage(showPage, navigate) {
     }
     showCompanyName(session);
     applyPermissions();
+    // Not awaited: the page never waits for the count.
+    showWaitingCount();
   }
 
   // Only now show the page (its <main> starts hidden in the HTML), in place of the
