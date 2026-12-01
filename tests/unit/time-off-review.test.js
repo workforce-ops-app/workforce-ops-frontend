@@ -47,6 +47,7 @@ function detail(overrides = {}) {
         department_id: "d1",
         starts_at: "2026-11-24T14:00:00Z",
         ends_at: "2026-11-24T22:00:00Z",
+        timezone: "America/Chicago",
       },
     ],
     decisions: [],

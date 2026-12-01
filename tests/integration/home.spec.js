@@ -142,3 +142,58 @@ test("an employee sees their upcoming time off and no attention panel", async ({
   await expect(page).toHaveURL(/\/pages\/time-off\.html$/);
   expect(refused).toEqual([]);
 });
+
+// Review of #113: at 390px an ordinary swap choice made the select, and with it the card,
+// wider than the screen. The check is the page's own width against the window's.
+test("a coworker's card fits a phone screen, swap choices and all", async ({ page }) => {
+  await stubApi(page, [...EMPLOYEE, "coverage.respond_self"]);
+  /** A shift the employee asks off, and one of the coworker's own to give, far ahead. */
+  const wanted = {
+    id: "w1",
+    department_id: "d1",
+    starts_at: "2099-03-03T14:00:00Z",
+    ends_at: "2099-03-03T22:00:00Z",
+    timezone: "America/Chicago",
+  };
+  const mine = {
+    ...OPEN_SHIFT,
+    id: "m1",
+    department: { id: "d1", name: "Kitchen and Bakery Prep Line", timezone: null },
+    employee: { id: "u1", display_name: "Ana Diaz" },
+    starts_at: "2099-03-10T14:00:00Z",
+    ends_at: "2099-03-10T22:00:00Z",
+    timezone: "America/Chicago",
+  };
+  // Registered after stubApi, so these answers win for the coworker's own shifts.
+  await page.route("**/api/shifts?*", (route) =>
+    route.fulfill({ json: { items: [mine], next_cursor: null } }),
+  );
+  await page.route("**/api/time-off-requests/offerable", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            request: { ...request("t9", "collecting", "2099-03-03"), employee_name: "Cara Lee" },
+            shifts: [wanted],
+            answers: [],
+            days_start: "2099-03-03T06:00:00Z",
+            days_end: "2099-03-04T06:00:00Z",
+          },
+        ],
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/pages/my-shifts.html");
+
+  const card = page.locator(".offer-card");
+  await expect(card.getByRole("combobox")).toBeVisible();
+  // Nothing sticks out sideways: the page is no wider than the window, nor is the card.
+  const widths = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth,
+    window: document.documentElement.clientWidth,
+    card: document.querySelector(".offer-card")?.getBoundingClientRect().right ?? 0,
+  }));
+  expect(widths.page).toBeLessThanOrEqual(widths.window);
+  expect(widths.card).toBeLessThanOrEqual(widths.window);
+});
