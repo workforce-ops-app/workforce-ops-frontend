@@ -121,6 +121,12 @@ a {
   outline-offset: 2px;
 }
 
+/* A heading a script moved focus to before any keyboard use (#122): no ring until a key is
+   pressed (js/components/admin-page.js removes the mark then). Keyboard users keep it. */
+[data-quiet-focus]:focus-visible {
+  outline: none;
+}
+
 .muted {
   color: var(--color-muted);
 }
