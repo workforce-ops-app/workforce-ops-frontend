@@ -121,6 +121,64 @@
   color: var(--color-muted);
 }
 
+/* "Reports to" and "Their reports" with their + button beside the heading (issue #135). */
+.person-section__head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.person-section__head h4 {
+  margin: 0;
+}
+
+/* The + button: a small green circle with a white plus, like the primary buttons
+   (Give a role). Its diameter is the height of the heading's text when highlighted
+   (20px for the 15px heading, measured in Chromium, Firefox, and WebKit), so it sits
+   level with "Reports to". The plus is two bars sized as parts of the button (3/7 of
+   its width long, 1/14 thick), so it scales with it, placed in the exact middle; the
+   "+" character is kept for anything that shows no styles, and screen readers read the
+   button's label. Below 24px, the target meets WCAG 2.5.8 by its spacing: nothing
+   else to press is within 24px of it. Two classes, so these win over .button--small
+   further down. */
+.button.button--plus {
+  position: relative;
+  width: 1.25rem;
+  min-width: 0;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  /* No border: the bars' sizes are parts of the whole circle, not of what is inside a
+     border, so the plus scales exactly with the button. */
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-accent);
+  font-size: 0;
+  color: var(--color-on-accent);
+}
+
+.button.button--plus:hover {
+  background: var(--color-accent-strong);
+}
+
+.button.button--plus::before,
+.button.button--plus::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(100% * 3 / 7);
+  height: calc(100% / 14);
+  border-radius: 1px;
+  background: currentcolor;
+  content: "";
+  transform: translate(-50%, -50%);
+}
+
+.button.button--plus::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
 .person-rows {
   display: grid;
   gap: 0.25rem;

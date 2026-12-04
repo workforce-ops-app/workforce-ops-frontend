@@ -50,8 +50,31 @@
   font-weight: 600;
 }
 
-/* Cover, the swap select, Swap, Decline, Take back: in a row that wraps. */
+/* The answer or the choices under a shift (issue #135). */
 .offer-card__actions {
+  margin: 0.5rem 0 0;
+}
+
+.offer-card__actions p {
+  margin: 0;
+}
+
+.offer-card__answer {
+  font-weight: 600;
+}
+
+/* Cover, Swap, Decline, or Change: in a row that wraps. */
+.offer-card__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0 0;
+}
+
+/* The swap menu with Submit next to it, under the three buttons (or the note that there
+   is no shift to give, which the "p" rule above would otherwise leave without room). */
+.offer-card__actions .offer-card__swap {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -62,11 +85,16 @@
 /* The swap select takes the room left in its row and may shrink below its longest
    choice (min-width: 0; a select is otherwise as wide as that choice); the browser then
    cuts the shown text, and the full choice is still in the opened list. */
-.offer-card__actions .field__input {
+.offer-card__swap .field__input {
   flex: 1 1 14rem;
   width: auto;
   min-width: 0;
   max-width: 100%;
+}
+
+/* A refusal under a shift: room above it, so it does not touch the buttons (issue #135). */
+.offer-card__shift .form__message {
+  margin-top: 0.75rem;
 }
 
 /* The "Offer Shift Swap / Coverage" checkbox on the time-off form. */
