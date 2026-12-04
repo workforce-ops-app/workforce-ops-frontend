@@ -133,12 +133,46 @@
   margin: 0;
 }
 
-/* The + button: square, the sign a little larger than the text around it. */
-.button--plus {
-  min-width: 2.25rem;
+/* The + button: a small green circle with a white plus, like the primary buttons
+   (Give a role). The plus is drawn as two bars 2px thick, the stroke of the buttons'
+   600-weight text, so it sits exactly in the middle; the "+" character is kept for
+   anything that shows no styles, and screen readers read the button's label. 1.75rem
+   is still above the 24px smallest target (WCAG 2.5.8). Two classes, so these win over
+   .button--small further down. */
+.button.button--plus {
+  position: relative;
+  width: 1.75rem;
+  min-width: 0;
+  height: 1.75rem;
+  min-height: 0;
   padding: 0;
-  font-size: 1.125rem;
-  line-height: 1;
+  border-color: var(--color-accent);
+  border-radius: 50%;
+  background: var(--color-accent);
+  font-size: 0;
+  color: var(--color-on-accent);
+}
+
+.button.button--plus:hover {
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent-strong);
+}
+
+.button.button--plus::before,
+.button.button--plus::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.75rem;
+  height: 2px;
+  border-radius: 1px;
+  background: currentcolor;
+  content: "";
+  transform: translate(-50%, -50%);
+}
+
+.button.button--plus::after {
+  transform: translate(-50%, -50%) rotate(90deg);
 }
 
 .person-rows {
