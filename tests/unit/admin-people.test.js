@@ -501,6 +501,176 @@ describe("the People page", () => {
     expect(document.activeElement).toBe(personButton("Priya"));
   });
 
+  // Issue #135: a + beside "Reports to" and "Their reports" replaces "Add a manager".
+  it("adds a manager or a report with the + beside each heading", async () => {
+    server({
+      "GET /api/users": () => json(200, people()),
+      "POST /api/reporting-lines": () =>
+        json(201, {
+          id: "l1",
+          manager_id: "priya",
+          employee_id: "ana",
+          created_at: "",
+          ended_at: null,
+        }),
+    });
+    page();
+    await showPeople();
+    personButton("Priya").click();
+    await settle();
+    const pluses = [...document.querySelectorAll("#person-details .button--plus")];
+    expect(pluses.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Add a manager for Priya Shah",
+      "Add a report for Priya Shah",
+    ]);
+    expect(details()).not.toContain("Add a manager");
+    /** @type {HTMLButtonElement} */ (pluses[1]).click();
+    expect(document.querySelector("dialog h2")?.textContent).toBe(
+      "Who else reports to Priya Shah?",
+    );
+    // Priya herself is not offered: nobody reports to themselves.
+    const options = [...document.querySelectorAll("dialog option")].map((o) => o.textContent);
+    expect(options).toEqual(["Ana Diaz", "Sofia Reyes"]);
+    /** @type {HTMLFormElement} */ (document.querySelector("dialog form")).requestSubmit();
+    await settle();
+    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(sent?.[0]).toBe("/api/reporting-lines");
+    expect(JSON.parse(sent?.[1].body)).toEqual({ manager_id: "priya", employee_id: "ana" });
+  });
+
+  it("shows no + to someone who may not change reporting lines", async () => {
+    const session = await import("../../js/core/session.js");
+    vi.mocked(session.can).mockImplementation((code) => code !== "reporting_line.manage");
+    try {
+      server({ "GET /api/users": () => json(200, people()) });
+      page();
+      await showPeople();
+      personButton("Priya").click();
+      await settle();
+      expect(details()).toContain("Reports to");
+      expect(document.querySelector("#person-details .button--plus")).toBeNull();
+    } finally {
+      vi.mocked(session.can).mockImplementation(() => true);
+    }
+  });
+
+  /**
+   * Fill in the Add a person form and send it.
+   * @param {string} [role] a role ID to choose instead of the one chosen first
+   */
+  async function addPerson(role) {
+    const add = /** @type {HTMLButtonElement} */ (document.getElementById("add-person"));
+    add.click();
+    const field = (/** @type {string} */ name) =>
+      /** @type {HTMLInputElement | HTMLSelectElement} */ (
+        document.querySelector(`dialog [name="${name}"]`)
+      );
+    field("display_name").value = "Jordan Ellis";
+    field("display_name").dispatchEvent(new Event("input", { bubbles: true }));
+    field("email").value = "jordan@northwind.example";
+    field("email").dispatchEvent(new Event("input", { bubbles: true }));
+    if (role !== undefined) {
+      field("role_id").value = role;
+      field("role_id").dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    /** @type {HTMLFormElement} */ (document.querySelector("dialog form")).requestSubmit();
+    for (let i = 0; i < 6; i += 1) await settle();
+  }
+
+  const roleRoutes = () => ({
+    "GET /api/users": () => json(200, people()),
+    "GET /api/departments": () =>
+      json(200, { items: [{ id: "d1", name: "Kitchen" }], next_cursor: null }),
+    "GET /api/roles": () =>
+      json(200, {
+        items: [
+          {
+            id: "r-owner",
+            name: "Owner",
+            built_in: "owner",
+            archived: false,
+            permissions: [],
+            you_may_change: false,
+          },
+          {
+            id: "r-manager",
+            name: "Manager",
+            built_in: "manager",
+            archived: false,
+            permissions: [],
+            you_may_change: true,
+          },
+          {
+            id: "r-employee",
+            name: "Employee",
+            built_in: "employee",
+            archived: false,
+            permissions: [],
+            you_may_change: true,
+          },
+        ],
+      }),
+    "POST /api/users": () =>
+      json(201, person({ id: "jordan", display_name: "Jordan Ellis", status: "invited" })),
+    "POST /api/role-assignments": () =>
+      json(201, {
+        id: "a1",
+        user_id: "jordan",
+        role_id: "r-employee",
+        role_name: "Employee",
+        built_in: "employee",
+        role_archived: false,
+        scope_type: "department",
+        scope_id: "d1",
+      }),
+    "POST /api/users/jordan/setup-link": () =>
+      json(201, { url: "http://localhost/set-password#t", expires_at: "2026-12-05T00:00:00Z" }),
+  });
+
+  // Issue #135: the Add a person form has a role, given right after the person is made.
+  it("offers every role but Owner in Add a person, Employee first", async () => {
+    server(roleRoutes());
+    page();
+    await showPeople();
+    document.getElementById("add-person")?.click();
+    // "No role yet" makes the person without one, as before.
+    const roles = [...document.querySelectorAll('dialog [name="role_id"] option')].map(
+      (o) => o.textContent,
+    );
+    expect(roles).toEqual(["No role yet", "Manager", "Employee"]);
+    expect(
+      /** @type {HTMLSelectElement} */ (document.querySelector('dialog [name="role_id"]')).value,
+    ).toBe("r-employee");
+  });
+
+  it("gives the chosen role in the home department when adding a person", async () => {
+    server(roleRoutes());
+    page();
+    await showPeople();
+    await addPerson();
+    const posts = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([url, init]) => [url, JSON.parse(init.body ?? "null")]);
+    expect(posts[0][0]).toBe("/api/users");
+    expect(posts[1]).toEqual([
+      "/api/role-assignments",
+      { user_id: "jordan", role_id: "r-employee", scope_type: "department", scope_id: "d1" },
+    ]);
+    expect(posts[2][0]).toBe("/api/users/jordan/setup-link");
+    expect(document.getElementById("status")?.textContent).toContain("Employee");
+  });
+
+  it("gives no role when No role yet is chosen", async () => {
+    server(roleRoutes());
+    page();
+    await showPeople();
+    await addPerson("");
+    const urls = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([url]) => url);
+    expect(urls).toEqual(["/api/users", "/api/users/jordan/setup-link"]);
+  });
+
   it("tells a refusal from a failure", async () => {
     await expect(loadOrRefused(Promise.resolve([1]))).resolves.toEqual([1]);
     await expect(loadOrRefused(Promise.reject(new ApiError(403, {})))).resolves.toBeNull();

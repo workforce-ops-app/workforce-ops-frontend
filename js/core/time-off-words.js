@@ -139,9 +139,15 @@ export function shiftWhen(shift, zone) {
  * @param {boolean} [mine] the signed-in person's own answer ("You ...")
  */
 export function answerText(offer, zone, mine = false) {
-  const who = mine ? "You" : offer.offered_by_name;
-  if (offer.answer === "decline") return `${who} declined`;
-  if (offer.answer === "cover") return `${who} ${mine ? "offer" : "offers"} to cover`;
   const given = offer.swap_shift ? `: ${shiftWhen(offer.swap_shift, zone)}` : "";
-  return `${who} ${mine ? "offer" : "offers"} a swap${given}`;
+  // The coworker's own card says what they did, in the past tense (issue #135).
+  if (mine) {
+    if (offer.answer === "decline") return "You declined to cover";
+    if (offer.answer === "cover") return "You offered to cover";
+    return `You offered a swap${given}`;
+  }
+  const who = offer.offered_by_name;
+  if (offer.answer === "decline") return `${who} declined`;
+  if (offer.answer === "cover") return `${who} offers to cover`;
+  return `${who} offers a swap${given}`;
 }

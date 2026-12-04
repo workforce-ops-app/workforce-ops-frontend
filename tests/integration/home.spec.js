@@ -187,7 +187,10 @@ test("a coworker's card fits a phone screen, swap choices and all", async ({ pag
   await page.goto("/pages/my-shifts.html");
 
   const card = page.locator(".offer-card");
+  // The swap menu opens under the three buttons once Swap is pressed (#135).
+  await card.getByRole("button", { name: "Swap" }).click();
   await expect(card.getByRole("combobox")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Submit" })).toBeVisible();
   // Nothing sticks out sideways: the page is no wider than the window, nor is the card.
   const widths = await page.evaluate(() => ({
     page: document.documentElement.scrollWidth,

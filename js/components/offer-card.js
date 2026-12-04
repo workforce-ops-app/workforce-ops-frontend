@@ -1,6 +1,7 @@
 // The coworker's card on the home screen (docs/features/coverage.md): a time-off request
 // still collecting offers, with each shift the person could take, their own answer so far,
-// and the buttons to cover it, swap it for one of their own shifts, or decline.
+// and the buttons to cover it, swap it for one of their own shifts, or decline, and to
+// change that answer later.
 //
 // Only the builders live here; js/pages/my-shifts.js loads the data. Every name and API
 // message goes on the page as text with el(), never as HTML (threat T5). The card never
@@ -10,7 +11,7 @@
 // is shown in place, under the shift it is about.
 
 import { ApiError, NetworkError } from "../api/client.js";
-import { answerOffer, withdrawOffer } from "../api/time-off.js";
+import { answerOffer } from "../api/time-off.js";
 import { el, setText } from "../core/dom.js";
 import { answerText, dayRange, shiftWhen } from "../core/time-off-words.js";
 
@@ -78,7 +79,16 @@ export function offerCard(item, options) {
 }
 
 /**
- * One shift of the request: when it is, the person's answer, and the buttons.
+ * One shift of the request: when it is, then either the person's answer with Change, or
+ * the three choices (issue #135).
+ *
+ * The row has two looks. With no answer yet, or after Change, it shows Cover, Swap, and
+ * Decline; Swap opens the person's own shifts to give, with Submit next to them. With an
+ * answer, it shows the answer ("You offered to cover.") and Change, and the three buttons
+ * go away. Change only shows the choices again: the answer stays until a new one replaces
+ * it (a PUT replaces the earlier answer, backend coverage.md). The card is only listed
+ * while the request is with coworkers, so Change ends when the employee sends it up or
+ * offers close, as Take back did.
  * @param {Offerable} item
  * @param {AffectedShift} shift
  * @param {{ zone: string, myShifts: Shift[], now: Date, onChange: () => Promise<void> }} options
@@ -88,9 +98,16 @@ function shiftRow(item, shift, options) {
   const mine = item.answers.find((offer) => offer.shift_id === shift.id);
   const problem = el("p", { className: "form__message", attrs: { role: "alert" } });
   problem.hidden = true;
+  // Where the answer or the buttons go; redrawn when Change or Swap is pressed.
+  const actions = el("div", { className: "offer-card__actions" });
+  const row = el("li", { className: "offer-card__shift" }, [
+    el("p", { className: "offer-card__when", text: shiftWhen(shift, options.zone) }),
+    actions,
+    problem,
+  ]);
 
   /**
-   * Send one answer (or take it back), then reload; a refusal shows under this shift.
+   * Send one answer, then reload the cards; a refusal shows under this shift.
    * @param {() => Promise<unknown>} call
    */
   async function send(call) {
@@ -104,49 +121,103 @@ function shiftRow(item, shift, options) {
     }
   }
 
-  // Step 1: the swap choices, as a select of the person's own shifts.
-  const choices = swapChoices(shift, options.myShifts, item, options.now);
-  const label = `Your shift to give for ${shiftWhen(shift, options.zone)}`;
-  const select = /** @type {HTMLSelectElement} */ (
-    el(
-      "select",
-      { className: "field__input", attrs: { "aria-label": label } },
-      choices.map((given) =>
-        el("option", {
-          text: `${shiftWhen(given, given.timezone)}, ${given.department.name}`,
-          attrs: { value: given.id },
-        }),
-      ),
-    )
-  );
-
   /**
+   * A button that runs `onClick`.
    * @param {string} text
-   * @param {() => Promise<unknown>} call
+   * @param {() => void} onClick
    * @param {string} [className]
+   * @param {string} [ariaLabel]
    */
-  const button = (text, call, className = "button") => {
-    const made = el("button", { className, text, attrs: { type: "button" } });
-    made.addEventListener("click", () => send(call));
+  const button = (text, onClick, className = "button", ariaLabel) => {
+    const made = el("button", {
+      className,
+      text,
+      attrs: { type: "button", ...(ariaLabel ? { "aria-label": ariaLabel } : {}) },
+    });
+    made.addEventListener("click", onClick);
     return made;
   };
 
-  const buttons = [
-    button("Cover", () => answerOffer(requestId, shift.id, "cover"), "button button--primary"),
-    ...(choices.length
-      ? [select, button("Swap", () => answerOffer(requestId, shift.id, "swap", select.value))]
-      : []),
-    button("Decline", () => answerOffer(requestId, shift.id, "decline")),
-    ...(mine ? [button("Take back", () => withdrawOffer(requestId, shift.id))] : []),
-  ];
+  // The person's own shifts they could give for this one (the API checks again).
+  const choices = swapChoices(shift, options.myShifts, item, options.now);
+  const when = shiftWhen(shift, options.zone);
 
-  return el("li", { className: "offer-card__shift" }, [
-    el("p", { className: "offer-card__when", text: shiftWhen(shift, options.zone) }),
-    el("p", {
-      className: "muted",
-      text: mine ? `${answerText(mine, options.zone, true)}.` : "You have not answered.",
-    }),
-    el("div", { className: "offer-card__actions" }, buttons),
-    problem,
-  ]);
+  /** Look 1: the answer so far, and Change. */
+  function drawAnswer() {
+    if (!mine) return;
+    actions.replaceChildren(
+      el("p", {
+        className: "offer-card__answer",
+        text: `${answerText(mine, options.zone, true)}.`,
+      }),
+      el("div", { className: "offer-card__buttons" }, [
+        button("Change", () => drawChoices(false), "button", `Change your answer for ${when}`),
+      ]),
+    );
+  }
+
+  /**
+   * Look 2: Cover, Swap, Decline; with `swapping`, the swap menu and Submit under them.
+   * @param {boolean} swapping
+   */
+  function drawChoices(swapping) {
+    problem.hidden = true;
+    const children = [
+      // After Change, the answer still in force stays in sight until a new one replaces it.
+      el("p", {
+        className: "muted",
+        text: mine
+          ? `Your answer now: ${answerText(mine, options.zone, true)}.`
+          : "You have not answered.",
+      }),
+      el("div", { className: "offer-card__buttons" }, [
+        button(
+          "Cover",
+          () => send(() => answerOffer(requestId, shift.id, "cover")),
+          "button button--primary",
+        ),
+        button("Swap", () => drawChoices(true)),
+        button("Decline", () => send(() => answerOffer(requestId, shift.id, "decline"))),
+      ]),
+    ];
+    if (swapping) children.push(swapPicker());
+    actions.replaceChildren(...children);
+    // Keyboard and screen reader users land on the menu that just opened.
+    if (swapping) actions.querySelector("select")?.focus();
+  }
+
+  /** The person's own shifts to give, with Submit next to them; or why there are none. */
+  function swapPicker() {
+    if (!choices.length) {
+      return el("p", {
+        className: "muted offer-card__swap",
+        text: "You have no shift you could give for this one: it must be yours, coming up, in this department, and outside the days off.",
+      });
+    }
+    const label = `Your shift to give for ${when}`;
+    const select = /** @type {HTMLSelectElement} */ (
+      el(
+        "select",
+        { className: "field__input", attrs: { "aria-label": label } },
+        choices.map((given) =>
+          el("option", {
+            text: `${shiftWhen(given, given.timezone)}, ${given.department.name}`,
+            attrs: { value: given.id },
+          }),
+        ),
+      )
+    );
+    return el("div", { className: "offer-card__swap" }, [
+      select,
+      button(
+        "Submit",
+        () => send(() => answerOffer(requestId, shift.id, "swap", select.value)),
+        "button button--primary",
+      ),
+    ]);
+  }
+
+  if (mine) drawAnswer();
+  else drawChoices(false);
+  return row;
 }

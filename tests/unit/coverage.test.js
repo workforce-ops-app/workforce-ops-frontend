@@ -151,7 +151,12 @@ describe("the words", () => {
     expect(answerText(swap, ZONE)).toBe(
       "Ben Okafor offers a swap: Monday, November 30, 8:00 AM - 4:00 PM",
     );
-    expect(answerText(offer(), ZONE, true)).toBe("You offer to cover");
+    // The coworker's own card says what they did, in the past tense (issue #135).
+    expect(answerText(offer(), ZONE, true)).toBe("You offered to cover");
+    expect(answerText(offer({ answer: "decline" }), ZONE, true)).toBe("You declined to cover");
+    expect(answerText(swap, ZONE, true)).toBe(
+      "You offered a swap: Monday, November 30, 8:00 AM - 4:00 PM",
+    );
   });
 });
 
@@ -261,22 +266,30 @@ describe("the coworker's card", () => {
     });
     // 14:00 UTC is 7:00 AM in Denver (8:00 AM in Chicago, the company's zone).
     expect(made.textContent).toContain("Tuesday, November 24, 7:00 AM - 3:00 PM");
-    expect(made.textContent).toContain("You offer a swap: Monday, November 30, 7:00 AM - 3:00 PM");
+    expect(made.textContent).toContain(
+      "You offered a swap: Monday, November 30, 7:00 AM - 3:00 PM",
+    );
   });
 
-  it("offers Cover, a swap of one of their own shifts, and Decline", async () => {
+  /** @param {HTMLElement} root */
+  const buttons = (root) => [...root.querySelectorAll("button")].map((b) => b.textContent);
+
+  // Issue #135: only the three choices at first; Swap opens the menu with Submit.
+  it("shows only Cover, Swap, and Decline at first; Swap opens the menu with Submit", async () => {
     const fetchMock = serve(() => offer());
     const onChange = vi.fn().mockResolvedValue(undefined);
     const made = card({}, onChange);
-    expect([...made.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
-      "Cover",
-      "Swap",
-      "Decline",
-    ]);
+    expect(buttons(made)).toEqual(["Cover", "Swap", "Decline"]);
+    expect(made.querySelector("select")).toBeNull();
+    press(made, "Swap");
+    // Nothing is sent yet: the menu and Submit open under the three buttons.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(buttons(made)).toEqual(["Cover", "Swap", "Decline", "Submit"]);
     expect(made.querySelector("option")?.textContent).toBe(
       "Monday, November 30, 8:00 AM - 4:00 PM, Kitchen",
     );
-    press(made, "Swap");
+    expect(document.activeElement).toBe(made.querySelector("select"));
+    press(made, "Submit");
     await settle();
     await settle();
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
@@ -286,10 +299,57 @@ describe("the coworker's card", () => {
     expect(onChange).toHaveBeenCalled();
   });
 
-  it("shows the person's own answer, with Take back", () => {
-    const made = card({ answers: [offer()] });
-    expect(made.textContent).toContain("You offer to cover.");
-    expect([...made.querySelectorAll("button")].map((b) => b.textContent)).toContain("Take back");
+  it("says why there is nothing to swap when the person has no shift to give", () => {
+    const item = { request: request(), shifts: [WANTED], answers: [], ...DAYS };
+    const made = offerCard(item, { zone: ZONE, myShifts: [], now: NOW, onChange: vi.fn() });
+    press(made, "Swap");
+    expect(made.querySelector("select")).toBeNull();
+    expect(made.textContent).toContain("You have no shift you could give for this one");
+  });
+
+  it("shows the answer with only Change, for cover, decline, and a swap", () => {
+    const covered = card({ answers: [offer()] });
+    expect(covered.textContent).toContain("You offered to cover.");
+    expect(buttons(covered)).toEqual(["Change"]);
+    expect(covered.querySelector("button")?.getAttribute("aria-label")).toBe(
+      "Change your answer for Tuesday, November 24, 8:00 AM - 4:00 PM",
+    );
+    covered.remove();
+    const declined = card({ answers: [offer({ answer: "decline" })] });
+    expect(declined.textContent).toContain("You declined to cover.");
+    expect(buttons(declined)).toEqual(["Change"]);
+    declined.remove();
+    const swapped = card({
+      answers: [
+        offer({
+          answer: "swap",
+          swap_shift: { ...WANTED, id: "s9", starts_at: "2026-11-30T14:00:00Z" },
+        }),
+      ],
+    });
+    expect(swapped.textContent).toContain(
+      "You offered a swap: Monday, November 30, 8:00 AM - 4:00 PM.",
+    );
+    expect(buttons(swapped)).toEqual(["Change"]);
+  });
+
+  it("brings the choices back with Change, and a new answer replaces the old one", async () => {
+    const fetchMock = serve(() => offer({ answer: "decline" }));
+    const onChange = vi.fn().mockResolvedValue(undefined);
+    const made = card({ answers: [offer()] }, onChange);
+    press(made, "Change");
+    // Nothing is sent by Change itself; the answer in force stays in sight.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(buttons(made)).toEqual(["Cover", "Swap", "Decline"]);
+    expect(made.textContent).toContain("Your answer now: You offered to cover.");
+    press(made, "Decline");
+    await settle();
+    await settle();
+    // The same PUT as a first answer: the API replaces the earlier one (no take back).
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/time-off-requests/t1/offers/s1");
+    expect(fetchMock.mock.calls[0][1].method).toBe("PUT");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ answer: "decline" });
+    expect(onChange).toHaveBeenCalled();
   });
 
   it("shows a refusal in place, under the shift, and reloads nothing", async () => {

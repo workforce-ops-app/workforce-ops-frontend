@@ -609,7 +609,35 @@ function rolesSection(person, assignments, mayAct) {
 }
 
 /**
- * A person's managers and reports, with end buttons and add forms.
+ * A small heading with an optional button beside it (the + of a reporting line).
+ * @param {string} text
+ * @param {HTMLElement | null} button
+ */
+function heading(text, button) {
+  return el("div", { className: "person-section__head" }, [
+    el("h4", { text }),
+    ...(button ? [button] : []),
+  ]);
+}
+
+/**
+ * A "+" button. The sign alone means nothing to a screen reader, so the label says what
+ * it adds and for whom (issue #135: these replace the "Add a manager" button).
+ * @param {string} label
+ * @param {() => void} onClick
+ */
+function plus(label, onClick) {
+  const made = el("button", {
+    className: "button button--small button--plus",
+    text: "+",
+    attrs: { type: "button", "aria-label": label, title: label },
+  });
+  made.addEventListener("click", onClick);
+  return made;
+}
+
+/**
+ * A person's managers and reports, with end buttons and a + beside each heading.
  * @param {Person} person
  * @param {Line[]} lines
  * @param {boolean} mayAct
@@ -656,26 +684,32 @@ function linesSection(person, lines, mayAct) {
     { className: "person-section", attrs: { "aria-labelledby": "lines-title" } },
     [
       el("h3", { text: "Reporting lines", attrs: { id: "lines-title" } }),
-      el("h4", { text: "Reports to" }),
+      heading(
+        "Reports to",
+        manage
+          ? plus(`Add a manager for ${person.display_name}`, () =>
+              addManagerDialog(
+                person,
+                managers.map((line) => line.manager_id),
+              ),
+            )
+          : null,
+      ),
       listOf(managers.map((line) => row(line, line.manager_id))),
-      el("h4", { text: "Their reports" }),
+      heading(
+        "Their reports",
+        manage
+          ? plus(`Add a report for ${person.display_name}`, () =>
+              addReportDialog(
+                person,
+                reports.map((line) => line.employee_id),
+              ),
+            )
+          : null,
+      ),
       listOf(reports.map((line) => row(line, line.employee_id))),
     ],
   );
-  if (manage) {
-    const add = el("button", {
-      className: "button",
-      text: "Add a manager",
-      attrs: { type: "button" },
-    });
-    add.addEventListener("click", () =>
-      addManagerDialog(
-        person,
-        managers.map((line) => line.manager_id),
-      ),
-    );
-    section.append(add);
-  }
   return section;
 }
 
@@ -694,6 +728,14 @@ const choices = {
 
 async function addPersonDialog() {
   const me = currentSession()?.user.id ?? "";
+  // The roles this person may give (issue #135), as in "Give a role"; Employee is chosen
+  // first when the company has it. Without role.assign, or with no roles loaded, the form
+  // has no role field and the person is made without one, as before.
+  const roles = can("role.assign")
+    ? state.roles.filter((role) => !role.archived && role.built_in !== "owner")
+    : [];
+  const employee = roles.find((role) => role.built_in === "employee");
+  /** @type {{ person: Person, roleId: string, given: import("../api/roles.js").GiveResult | null, problem: unknown } | null} */
   const made = await openFormDialog({
     title: "Add a person",
     lead: "They get no password yet: you will get a setup link to give them.",
@@ -715,21 +757,69 @@ async function addPersonDialog() {
         hint: "Who they report to decides who may manage their account.",
         options: choices.people(),
       },
+      ...(roles.length
+        ? [
+            {
+              name: "role_id",
+              label: "Role",
+              type: /** @type {const} */ ("select"),
+              value: employee?.id ?? "",
+              options: [
+                { value: "", label: "No role yet" },
+                ...roles.map((r) => ({ value: r.id, label: r.name })),
+              ],
+            },
+            {
+              name: "role_scope",
+              label: "Where the role applies",
+              type: /** @type {const} */ ("select"),
+              shown: (/** @type {Record<string, string>} */ values) => values.role_id !== "",
+              options: [
+                { value: "department", label: "Their home department" },
+                { value: "company", label: "The whole company" },
+              ],
+            },
+          ]
+        : []),
     ],
-    run: (values) =>
-      createPerson({
+    run: async (values) => {
+      const person = await createPerson({
         display_name: values.display_name,
         email: values.email,
         department_id: values.department_id,
         manager_id: values.manager_id,
-      }),
+      });
+      // The person exists now. If the role is refused, say so after the dialog closes
+      // rather than in the form: sending the form again would make a second person.
+      const roleId = values.role_id ?? "";
+      if (!roleId) return { person, roleId, given: null, problem: null };
+      try {
+        const given = await giveRole({
+          user_id: person.id,
+          role_id: roleId,
+          scope_type: values.role_scope,
+          scope_id: values.role_scope === "company" ? null : values.department_id,
+        });
+        return { person, roleId, given, problem: null };
+      } catch (error) {
+        return { person, roleId, given: null, problem: error };
+      }
+    },
   });
   if (!made) return;
-  state.selected = made.id;
+  const { person, roleId, given, problem } = made;
+  state.selected = person.id;
   await reload();
+  if (given) {
+    const status = document.getElementById("status");
+    const roleName = roles.find((r) => r.id === roleId)?.name ?? "the role";
+    if (status) setText(status, giveMessage(given, roleName, person.display_name));
+  } else if (problem) {
+    reportProblem(problem);
+  }
   try {
-    const link = await makeLink(made.id, "setup");
-    await showLinkOnce(link, { name: made.display_name, zone: zone() });
+    const link = await makeLink(person.id, "setup");
+    await showLinkOnce(link, { name: person.display_name, zone: zone() });
   } catch (error) {
     reportProblem(error);
   }
@@ -845,6 +935,29 @@ async function addManagerDialog(person, current) {
       },
     ],
     run: (values) => addLine(values.manager_id, person.id),
+  });
+  if (added) await reload();
+}
+
+/**
+ * Someone who will report to this person (the other end of addManagerDialog).
+ * @param {Person} person
+ * @param {string[]} current their reports now
+ */
+async function addReportDialog(person, current) {
+  const added = await openFormDialog({
+    title: `Who else reports to ${person.display_name}?`,
+    lead: "Reporting lines decide who may manage whom, so this asks for your password first.",
+    submitLabel: "Add line",
+    fields: [
+      {
+        name: "employee_id",
+        label: "Person",
+        type: "select",
+        options: choices.people([person.id, ...current]),
+      },
+    ],
+    run: (values) => addLine(person.id, values.employee_id),
   });
   if (added) await reload();
 }
