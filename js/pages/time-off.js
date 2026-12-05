@@ -251,22 +251,31 @@ async function preview(first, last) {
   }
 }
 
-/** The person's requests, newest first. */
+/**
+ * The requests to list: every one except those cancelled (#137). A cancelled request needs
+ * nothing more from anyone, so it leaves the list, right after cancelling and on later
+ * visits. Denied and past requests stay. Managers still find cancelled ones on Review.
+ * @param {TimeOff[]} requests
+ */
+export function shownRequests(requests) {
+  return requests.filter((request) => request.status !== "cancelled");
+}
+
+/** The person's requests, newest first, without the cancelled ones. */
 async function drawRequests() {
   const list = document.getElementById("request-list");
   if (!list) return;
   /** @type {TimeOff[]} */
   let requests;
   try {
-    requests = await myRequests();
+    requests = shownRequests(await myRequests());
   } catch (error) {
     reportProblem(error);
     return;
   }
+  // None at all, or only cancelled ones: say so instead of an empty list.
   if (requests.length === 0) {
-    list.replaceChildren(
-      el("li", { className: "muted", text: "You have not asked for time off yet." }),
-    );
+    list.replaceChildren(el("li", { className: "muted", text: "You have no time-off requests." }));
     return;
   }
   list.replaceChildren(...requests.map((request) => requestCard(request)));

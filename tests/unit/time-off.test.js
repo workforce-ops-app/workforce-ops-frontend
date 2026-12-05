@@ -378,6 +378,41 @@ describe("the page", () => {
     ]);
   });
 
+  it("leaves cancelled requests off the list (#137)", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    loadPage("time-off.html");
+    serve((url) =>
+      url.startsWith("/api/departments")
+        ? { items: [], next_cursor: null }
+        : {
+            items: [
+              request({ id: "gone", status: "cancelled", offers_close_at: "2026-12-20T06:00:00Z" }),
+              request({ id: "kept", status: "denied" }),
+            ],
+          },
+    );
+    await showTimeOff();
+    const list = /** @type {HTMLElement} */ (document.getElementById("request-list"));
+    // Only the denied one is drawn: no "Cancelled" card, and no Coworkers' offers button.
+    expect(list.querySelectorAll("li")).toHaveLength(1);
+    expect(list.textContent).not.toContain("Cancelled");
+    expect(list.textContent).not.toContain("Coworkers' offers");
+    expect(list.textContent).toContain("Declined");
+  });
+
+  it("says there are no requests when every one was cancelled (#137)", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    loadPage("time-off.html");
+    serve((url) =>
+      url.startsWith("/api/departments")
+        ? { items: [], next_cursor: null }
+        : { items: [request({ status: "cancelled" })] },
+    );
+    await showTimeOff();
+    const list = /** @type {HTMLElement} */ (document.getElementById("request-list"));
+    expect(list.textContent).toBe("You have no time-off requests.");
+  });
+
   it("refuses to send days that cannot work, and says why", async () => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     loadPage("time-off.html");
