@@ -82,8 +82,8 @@ One row per finding (numbered as in the research results, F1 to F4).
 
 | Finding | Requirement or field | Tool | Severity | Issue | Fixed by |
 |---|---|---|---|---|---|
-| F3: nginx shows its version in every `Server` header and on its own error pages (`nginx/1.31.10`), telling an attacker which known bugs to look up. Fix: `server_tokens off;` in `nginx/nginx.conf` | the headers (V3.4); backend outside audit, I5 | ZAP baseline and API scans | low | to file once this record is agreed | |
-| F4: no `Cross-Origin-Opener-Policy` or `Cross-Origin-Resource-Policy` header. COOP stops a page in another tab reaching into ours; CORP stops other sites embedding our files (COEP is not needed: the app uses none of the features it protects) | the headers (V3.4) | ZAP baseline | low | to file once this record is agreed | |
+| F3: nginx shows its version in every `Server` header and on its own error pages (`nginx/1.31.10`), telling an attacker which known bugs to look up. Fix: `server_tokens off;` in `nginx/nginx.conf` | the headers (V3.4); backend outside audit, I5 | ZAP baseline and API scans | low | [#142](https://github.com/workforce-ops-app/workforce-ops-frontend/issues/142) | |
+| F4: no `Cross-Origin-Opener-Policy` or `Cross-Origin-Resource-Policy` header. COOP stops a page in another tab reaching into ours; CORP stops other sites embedding our files (COEP is not needed: the app uses none of the features it protects) | the headers (V3.4) | ZAP baseline | low | [#143](https://github.com/workforce-ops-app/workforce-ops-frontend/issues/143) | |
 
 Both are hardening of the nginx settings in this repository; neither is in the screens' code. The medium finding of the backend audits (F1, a forged `X-Forwarded-For` believed) is also fixed partly here (`proxy_set_header X-Forwarded-For` in `nginx/nginx.conf`) and is recorded in the backend's [inside](https://github.com/workforce-ops-app/workforce-ops-backend/blob/main/docs/security/audit-internal.md) and [outside](https://github.com/workforce-ops-app/workforce-ops-backend/blob/main/docs/security/audit-external.md) audits.
 
